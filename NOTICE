@@ -1,0 +1,24 @@
+JHenTai-EHBridge
+Copyright (c) Upstream JHenTai Authors and Contributors (https://github.com/jiangtian616/JHenTai)
+
+This repository is a derivative work based on the open-source project JHenTai
+(https://github.com/jiangtian616/JHenTai), licensed under the Apache License, Version 2.0.
+
+Upstream Attribution & Acknowledgments:
+1. JHenTai (https://github.com/jiangtian616/JHenTai)
+   - Original Author: jiangtian616 (酱天小禽兽 / JTMonster) and all JHenTai contributors
+   - License: Apache License 2.0 (see LICENSE)
+2. eh-index-mcp (https://github.com/RichardGuan1/eh-index-mcp)
+   - Author: RichardGuan1
+   - Referenced by the companion EH-Bridge backend for gallery title normalization
+     and canonical work deduplication heuristics.
+   - License: Apache License 2.0
+3. EhTagTranslation/Database (https://github.com/EhTagTranslation/Database)
+   - Used by the companion EH-Bridge backend for Chinese tag translation.
+
+Modification & AI Generation Disclosure:
+- All EH-Bridge integration features added on top of upstream JHenTai (including
+  the built-in EH-Bridge bottom navigation tab, gallery details push-to-EH-Bridge
+  action button & bottom sheet, direct LAN client, iOS local network ATS settings,
+  and iOS CI workflow) were developed and generated with AI assistance (基于 AI 辅助生成与修改).
+- Upstream Git commit history and the original Apache-2.0 LICENSE are preserved.

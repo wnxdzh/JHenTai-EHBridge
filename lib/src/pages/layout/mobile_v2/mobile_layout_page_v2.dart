@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/config/ui_config.dart';
 import 'package:jhentai/src/pages/download/download_base_page.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_page.dart';
 import 'package:jhentai/src/pages/layout/mobile_v2/mobile_layout_page_v2_logic.dart';
 import 'package:jhentai/src/pages/layout/mobile_v2/mobile_layout_page_v2_state.dart';
 import 'package:jhentai/src/pages/layout/mobile_v2/notification/tap_menu_button_notification.dart';
@@ -99,10 +100,16 @@ class MobileLayoutPageV2 extends StatelessWidget {
         child: NavigationBar(
           selectedIndex: state.selectedNavigationIndex,
           onDestinationSelected: logic.handleTapNavigationBarButton,
+          /// Modified: added EH-Bridge bottom destination (AI-assisted).
           destinations: [
-            NavigationDestination(icon: const Icon(Icons.home), label: 'home'.tr),
-            NavigationDestination(icon: const Icon(Icons.download), label: 'download'.tr),
-            NavigationDestination(icon: const Icon(Icons.settings), label: 'setting'.tr),
+            NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: 'home'.tr),
+            NavigationDestination(icon: const Icon(Icons.download_outlined), selectedIcon: const Icon(Icons.download), label: 'download'.tr),
+            const NavigationDestination(
+              icon: Icon(Icons.auto_stories_outlined),
+              selectedIcon: Icon(Icons.auto_stories),
+              label: 'EH-Bridge',
+            ),
+            NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: 'setting'.tr),
           ],
         ),
       ),
@@ -118,7 +125,11 @@ class MobileLayoutPageV2 extends StatelessWidget {
             children: [
               Offstage(offstage: state.selectedNavigationIndex != 0, child: buildHomeBody()),
               Offstage(offstage: state.selectedNavigationIndex != 1, child: const DownloadPage()),
-              Offstage(offstage: state.selectedNavigationIndex != 2, child: const SettingPage()),
+              Offstage(
+                offstage: state.selectedNavigationIndex != 2,
+                child: state.ehBridgeRendered ? const EhBridgePage() : const SizedBox.shrink(),
+              ),
+              Offstage(offstage: state.selectedNavigationIndex != 3, child: const SettingPage()),
             ],
           ),
         ),

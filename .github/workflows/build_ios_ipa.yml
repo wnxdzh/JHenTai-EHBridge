@@ -1,0 +1,102 @@
+name: Build iOS IPA (macOS 26)
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    env:
+      FLUTTER_VERSION: 3.44.8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Xcode version
+        run: xcodebuild -version
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: master
+          cache: true
+
+      - name: Output Flutter version
+        run: flutter --version
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Analyze EH-Bridge integration files
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings \
+            lib/src/enum/config_enum.dart \
+            lib/src/setting/eh_bridge_setting.dart \
+            lib/src/network/eh_bridge_request.dart \
+            lib/src/pages/eh_bridge/eh_bridge_page.dart \
+            lib/src/pages/eh_bridge/eh_bridge_push_sheet.dart \
+            lib/src/pages/layout/mobile_v2/mobile_layout_page_v2.dart \
+            lib/src/pages/layout/mobile_v2/mobile_layout_page_v2_logic.dart \
+            lib/src/pages/layout/mobile_v2/mobile_layout_page_v2_state.dart \
+            lib/src/pages/details/details_page.dart \
+            lib/src/pages/setting/setting_page.dart \
+            lib/src/pages/setting/about/setting_about_page.dart \
+            lib/src/routes/routes.dart \
+            lib/src/main.dart
+
+      - name: Precache iOS artifacts
+        run: flutter precache --ios
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          pod install --repo-update || pod update
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned iOS Release app
+        run: flutter build ios -t lib/src/main.dart --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          cd build/ipa
+          zip -9 -r "JHenTai-EHBridge_${{ steps.ver.outputs.version }}.ipa" Payload
+          ls -lh "JHenTai-EHBridge_${{ steps.ver.outputs.version }}.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JHenTai-EHBridge-iOS-IPA
+          path: build/ipa/*.ipa
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}-ehbridge
+          name: JHenTai-EHBridge v${{ steps.ver.outputs.version }} (macOS 26 Build)
+          body: |
+            Unsigned iOS `.ipa` built on `macos-26` from upstream [jiangtian616/JHenTai](https://github.com/jiangtian616/JHenTai) (Apache-2.0) with AI-assisted `EH-Bridge` integration:
+            - Added `EH-Bridge` tab in the bottom navigation bar (between Downloads and Settings)
+            - Added `推送` (Push Author to EH-Bridge) button in the Gallery Details action bar (between Favorite and Rating)
+            - Configured iOS local network ATS permissions (`NSAllowsLocalNetworking`)
+          files: build/ipa/*.ipa
+          make_latest: true

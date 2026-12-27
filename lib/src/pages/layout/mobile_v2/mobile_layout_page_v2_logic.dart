@@ -76,6 +76,11 @@ class MobileLayoutPageV2Logic extends GetxController with DoubleTapToRefreshLogi
   }
 
   void handleTapNavigationBarButton(int index) {
+    /// Modified: lazily mount EH-Bridge tab when first selected (AI-assisted).
+    if (index == 2 && !state.ehBridgeRendered) {
+      state.ehBridgeRendered = true;
+    }
+
     if (index != state.selectedNavigationIndex) {
       state.selectedNavigationIndex = index;
       updateSafely([bodyId, bottomNavigationBarId]);

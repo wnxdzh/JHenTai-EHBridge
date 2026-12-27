@@ -39,6 +39,7 @@ import 'package:jhentai/src/service/windows_service.dart';
 import 'package:jhentai/src/setting/advanced_setting.dart';
 import 'package:jhentai/src/setting/archive_bot_setting.dart';
 import 'package:jhentai/src/setting/download_setting.dart';
+import 'package:jhentai/src/setting/eh_bridge_setting.dart';
 import 'package:jhentai/src/setting/eh_setting.dart';
 import 'package:jhentai/src/setting/favorite_setting.dart';
 import 'package:jhentai/src/setting/keyboard_shortcut_setting.dart';
@@ -87,6 +88,8 @@ List<JHLifeCircleBean> lifeCircleBeans = [
   advancedSetting,
   downloadSetting,
   archiveBotSetting,
+  /// Modified: register EH-Bridge setting bean (AI-assisted).
+  ehBridgeSetting,
   ehSetting,
   favoriteSetting,
   mouseSetting,

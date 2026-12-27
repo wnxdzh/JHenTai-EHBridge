@@ -16,6 +16,7 @@ import 'package:jhentai/src/model/gallery_image.dart';
 import 'package:jhentai/src/model/gallery_tag.dart';
 import 'package:jhentai/src/pages/details/comment/eh_comment.dart';
 import 'package:jhentai/src/pages/download/download_base_page.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_push_sheet.dart';
 import 'package:jhentai/src/routes/routes.dart';
 import 'package:jhentai/src/service/archive_download_service.dart';
 import 'package:jhentai/src/utils/uuid_util.dart';
@@ -878,12 +879,14 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
           builder: (_, BoxConstraints constraints) => ListView(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            itemExtent: max(UIConfig.detailsPageActionExtent, (constraints.maxWidth - UIConfig.detailPagePadding * 2) / 8),
+            itemExtent: max(UIConfig.detailsPageActionExtent, (constraints.maxWidth - UIConfig.detailPagePadding * 2) / 9),
             padding: EdgeInsets.zero,
             children: [
               _buildReadButton(context),
               _buildDownloadButton(context),
               _buildFavoriteButton(context),
+              /// Modified: inserted EH-Bridge push action between Favorite and Rating (AI-assisted).
+              _buildEhBridgeButton(context),
               _buildRatingButton(context),
               _buildArchiveButton(context),
               _buildHHButton(context),
@@ -1033,6 +1036,44 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
             onSecondaryTap: disabled || preferenceSetting.enableDefaultFavorite.isFalse ? null : () => logic.handleTapFavorite(useDefault: false),
           ),
           errorWidgetSameWithIdle: true,
+        );
+      },
+    );
+  }
+
+  /// Modified: push gallery author to EH-Bridge action button (AI-assisted).
+  Widget _buildEhBridgeButton(BuildContext context) {
+    return GetBuilder<DetailsPageLogic>(
+      id: DetailsPageLogic.detailsId,
+      global: false,
+      init: logic,
+      builder: (_) {
+        return IconTextButton(
+          width: UIConfig.detailsPageActionExtent,
+          icon: Icon(
+            Icons.cloud_upload_rounded,
+            color: UIConfig.detailsPageActionIconColor(context),
+          ),
+          text: Text(
+            '推送',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: UIConfig.detailsPageActionTextSize,
+              color: UIConfig.detailsPageActionTextColor(context),
+              height: 1,
+            ),
+          ),
+          onPressed: () {
+            showEhBridgePushSheet(
+              context: context,
+              gid: state.galleryUrl.gid,
+              galleryUrl: state.galleryUrl.url,
+              title: logic.mainTitleText,
+              japaneseTitle: state.galleryDetails?.japaneseTitle ?? state.galleryMetadata?.japaneseTitle,
+              tags: state.galleryDetails?.tags ?? state.gallery?.tags,
+            );
+          },
         );
       },
     );

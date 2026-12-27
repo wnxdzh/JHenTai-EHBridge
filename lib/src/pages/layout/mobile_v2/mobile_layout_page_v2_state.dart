@@ -29,6 +29,8 @@ class MobileLayoutPageV2State with DoubleTapToRefreshStateMixin {
 
   int selectedDrawerTabIndex = 0;
   int selectedNavigationIndex = 0;
+  /// Modified: lazy render flag for the built-in EH-Bridge tab (AI-assisted).
+  bool ehBridgeRendered = false;
 
   ScrollController scrollController = ScrollController();
 

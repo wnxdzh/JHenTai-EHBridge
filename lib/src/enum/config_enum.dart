@@ -23,6 +23,8 @@ enum ConfigEnum {
   superResolutionSetting('SuperResolutionSetting'),
   userSetting('userSetting'),
   archiveBotSetting('archiveBotSetting'),
+  /// Modified: added EH-Bridge configuration storage key (AI-assisted).
+  ehBridgeSetting('ehBridgeSetting'),
   keyboardShortcutSetting('keyboardShortcutSetting'),
   downloadSearchPageType('downloadSearchPageType'),
   windowFullScreen('windowFullScreen'),

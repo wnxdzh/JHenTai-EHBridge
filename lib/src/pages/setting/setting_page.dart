@@ -85,6 +85,12 @@ class SettingPage extends StatelessWidget {
               title: Text('security'.tr),
               onTap: () => toRoute(Routes.settingPrefix + 'security'),
             ),
+            /// Modified: added EH-Bridge settings entry (AI-assisted).
+            ListTile(
+              leading: const Icon(Icons.auto_stories),
+              title: const Text('EH-Bridge'),
+              onTap: () => toRoute(Routes.ehBridge),
+            ),
             ListTile(
               leading: const Icon(Icons.info),
               title: Text('about'.tr),

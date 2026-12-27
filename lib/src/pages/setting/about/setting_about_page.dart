@@ -58,6 +58,15 @@ class _SettingAboutPageState extends State<SettingAboutPage> {
             subtitle: SelectableText(helpPage),
             onTap: () => launchUrlString(helpPage, mode: LaunchMode.externalApplication),
           ),
+          const Divider(height: 24),
+          /// Modified: open-source upstream attribution & AI-assisted notice (Apache-2.0).
+          const ListTile(
+            title: Text('EH-Bridge 扩展说明与开源致谢'),
+            subtitle: SelectableText(
+              '本版本基于开源项目 jiangtian616/JHenTai (Apache License 2.0) 进行二次修改，新增内置 EH-Bridge 作者漫画库标签页与画廊详情页一键推送作者功能。\n'
+              '所有 EH-Bridge 扩展代码与界面改动均基于 AI 辅助生成与修改，特此致谢原作者 jiangtian616 及所有 JHenTai 贡献者。',
+            ),
+          ),
         ],
       ).withListTileTheme(context),
     );

@@ -3,6 +3,7 @@ import 'package:jhentai/src/extension/widget_extension.dart';
 import 'package:jhentai/src/pages/details/details_page.dart';
 import 'package:jhentai/src/pages/details/thumbnails/thumbnails_page.dart';
 import 'package:jhentai/src/pages/download/download_base_page.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_page.dart';
 import 'package:jhentai/src/pages/download_search/download_search_page.dart';
 import 'package:jhentai/src/pages/gallery_image/gallery_image_page.dart';
 import 'package:jhentai/src/pages/gallery/dashboard/dashboard_page.dart';
@@ -106,6 +107,8 @@ class Routes {
   static const String settingCloud = "/setting_cloud";
   static const String settingSecurity = "/setting_security";
   static const String settingAbout = "/setting_about";
+  /// Modified: added EH-Bridge route (AI-assisted).
+  static const String ehBridge = "/eh_bridge";
   static const String settingKeyboardShortcuts = "/setting_read/keyboard_shortcuts";
   static const String settingTapZoneStyle = "/setting_read/tapZoneStyle";
 
@@ -448,6 +451,13 @@ class Routes {
     EHPage(
       name: thumbnails,
       page: () => ThumbnailsPage().withEscOrFifthButton2BackRightRoute(),
+      transition: defaultTransition,
+      offAllBefore: false,
+    ),
+    /// Modified: register EH-Bridge route page (AI-assisted).
+    EHPage(
+      name: ehBridge,
+      page: () => const EhBridgePage().withEscOrFifthButton2BackRightRoute(),
       transition: defaultTransition,
       offAllBefore: false,
     ),
