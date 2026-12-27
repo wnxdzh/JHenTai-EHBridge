@@ -1,3 +1,4 @@
+# macos-26 unsigned iOS IPA build workflow
 name: Build iOS IPA (macOS 26)
 
 on:
