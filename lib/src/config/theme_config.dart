@@ -35,13 +35,6 @@ class ThemeConfig {
       scaffoldBackgroundColor: canvasBg,
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-        },
-      ),
 
       /// default w500 is not supported for chinese characters in some devices
       textTheme: const TextTheme(
