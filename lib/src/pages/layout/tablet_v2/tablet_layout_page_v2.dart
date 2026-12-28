@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_resizable_container/flutter_resizable_container.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/pages/layout/mobile_v2/mobile_layout_page_v2.dart';
+import 'package:jhentai/src/widget/dual_edge_swipe_back.dart';
 import 'package:jhentai/src/widget/will_pop_interceptor.dart';
 
 import '../../../config/ui_config.dart';
@@ -74,7 +75,7 @@ class _TabletLayoutPageV2State extends State<TabletLayoutPageV2> {
       key: Get.nestedKey(leftV2),
 
       /// make sure controller is destroyed automatically and route args is passed properly
-      observers: [GetObserver(null, leftRouting)],
+      observers: [GetObserver(null, leftRouting), AppleSwipeBackObserver()],
       onGenerateInitialRoutes: (_, __) => [
         GetPageRoute(
           settings: const RouteSettings(name: Routes.mobileLayoutV2),
@@ -104,7 +105,7 @@ class _TabletLayoutPageV2State extends State<TabletLayoutPageV2> {
   Widget _rightColumn() {
     return Navigator(
       key: Get.nestedKey(rightV2),
-      observers: [GetObserver(null, rightRouting)],
+      observers: [GetObserver(null, rightRouting), AppleSwipeBackObserver()],
       onGenerateInitialRoutes: (_, __) => [
         GetPageRoute(
           settings: const RouteSettings(name: Routes.blank),

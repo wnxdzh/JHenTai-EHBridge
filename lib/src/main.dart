@@ -55,6 +55,7 @@ import 'package:jhentai/src/setting/style_setting.dart';
 import 'package:jhentai/src/setting/super_resolution_setting.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/widget/app_manager.dart';
+import 'package:jhentai/src/widget/dual_edge_swipe_back.dart';
 
 import 'config/theme_config.dart';
 import 'network/archive_bot_request.dart';
@@ -163,7 +164,7 @@ class MyApp extends StatelessWidget {
 
       getPages: Routes.pages,
       initialRoute: securitySetting.enablePasswordAuth.isTrue || securitySetting.enableBiometricAuth.isTrue ? Routes.lock : Routes.home,
-      navigatorObservers: [GetXRouterObserver(), FullScreenPageObserver()],
+      navigatorObservers: [GetXRouterObserver(), FullScreenPageObserver(), AppleSwipeBackObserver()],
 
       /// Without the contrast scrim, navigation bar icons must follow the app theme to stay visible. Pages like the read page override it.
       builder: (context, child) =>

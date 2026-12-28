@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_windowmanager_plus/flutter_windowmanager_plus.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/extension/get_logic_extension.dart';
+import 'package:jhentai/src/widget/dual_edge_swipe_back.dart';
 
 import '../config/theme_config.dart';
 import '../config/ui_config.dart';
@@ -124,17 +125,18 @@ class _AppManagerState extends State<AppManager> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return ScrollConfiguration(
+    final Widget content = ScrollConfiguration(
       behavior: UIConfig.scrollBehaviourWithScrollBar,
-      child: inBlur
-          ? Blur(
-              blur: 100,
-              blurColor: GetPlatform.isAndroid ? Colors.white : Colors.grey.shade600,
-              colorOpacity: 1,
-              child: widget.child,
-            )
-          : widget.child,
+      child: DualEdgeSwipeBackOverlay(child: widget.child),
     );
+    return inBlur
+        ? Blur(
+            blur: 100,
+            blurColor: GetPlatform.isAndroid ? Colors.white : Colors.grey.shade600,
+            colorOpacity: 1,
+            child: content,
+          )
+        : content;
   }
 
   void _changeTheme() {

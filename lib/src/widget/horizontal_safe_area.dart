@@ -14,18 +14,29 @@ import '../config/ui_config.dart';
 /// the bar while its [AppBar] still avoids it.
 class HorizontalSafeArea extends StatelessWidget {
   final bool extendIntoVerticalBar;
+  final bool transparentBackground;
   final Widget child;
 
-  const HorizontalSafeArea({super.key, this.extendIntoVerticalBar = false, required this.child});
+  const HorizontalSafeArea({
+    super.key,
+    this.extendIntoVerticalBar = false,
+    this.transparentBackground = false,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) {
     /// reading MediaQuery rebuilds this when the insets change, e.g. when iPhone Duo folds, unfolds or rotates
     bool keepVerticalBarInset = extendIntoVerticalBar && MediaQuery.paddingOf(context).horizontal > 0 && hasVerticalBar(context);
 
+    final Widget safe = SafeArea(top: false, bottom: false, left: !keepVerticalBarInset, right: !keepVerticalBarInset, child: child);
+    if (transparentBackground) {
+      return safe;
+    }
+
     return ColoredBox(
       color: UIConfig.backGroundColor(context),
-      child: SafeArea(top: false, bottom: false, left: !keepVerticalBarInset, right: !keepVerticalBarInset, child: child),
+      child: safe,
     );
   }
 

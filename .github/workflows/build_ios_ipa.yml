@@ -47,6 +47,9 @@ jobs:
             lib/src/config/theme_config.dart \
             lib/src/config/ui_config.dart \
             lib/src/widget/apple_glass.dart \
+            lib/src/widget/app_manager.dart \
+            lib/src/widget/dual_edge_swipe_back.dart \
+            lib/src/widget/horizontal_safe_area.dart \
             lib/src/widget/eh_dashboard_card.dart \
             lib/src/widget/eh_gallery_list_card_.dart \
             lib/src/widget/eh_tag.dart \

@@ -7,6 +7,7 @@ import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/config/ui_config.dart';
 import 'package:jhentai/src/pages/download/download_base_page.dart';
@@ -53,6 +54,12 @@ class MobileLayoutPageV2 extends StatelessWidget {
             drawerEnableOpenDragGesture: preferenceSetting.enableLeftMenuDrawerGesture.isTrue,
             endDrawer: buildRightDrawer(context),
             endDrawerEnableOpenDragGesture: preferenceSetting.enableQuickSearchDrawerGesture.isTrue,
+            onDrawerChanged: (bool isOpened) {
+              if (isOpened) HapticFeedback.selectionClick();
+            },
+            onEndDrawerChanged: (bool isOpened) {
+              if (isOpened) HapticFeedback.selectionClick();
+            },
             body: Stack(
               fit: StackFit.expand,
               children: [
@@ -62,7 +69,7 @@ class MobileLayoutPageV2 extends StatelessWidget {
                       bottom: mq.padding.bottom + dockClearance,
                     ),
                   ),
-                  child: HorizontalSafeArea(child: buildBody()),
+                  child: HorizontalSafeArea(transparentBackground: true, child: buildBody()),
                 ),
                 if (showDock)
                   Positioned(
