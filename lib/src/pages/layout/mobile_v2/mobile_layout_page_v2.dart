@@ -188,7 +188,6 @@ class MobileLayoutPageV2 extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
 
