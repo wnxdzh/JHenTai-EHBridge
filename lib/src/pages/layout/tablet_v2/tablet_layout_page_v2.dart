@@ -75,7 +75,7 @@ class _TabletLayoutPageV2State extends State<TabletLayoutPageV2> {
       key: Get.nestedKey(leftV2),
 
       /// make sure controller is destroyed automatically and route args is passed properly
-      observers: [GetObserver(null, leftRouting), AppleSwipeBackObserver()],
+      observers: [GetObserver(null, leftRouting), AppleSwipeBackObserver(trackRootStack: false)],
       onGenerateInitialRoutes: (_, __) => [
         GetPageRoute(
           settings: const RouteSettings(name: Routes.mobileLayoutV2),
@@ -105,7 +105,7 @@ class _TabletLayoutPageV2State extends State<TabletLayoutPageV2> {
   Widget _rightColumn() {
     return Navigator(
       key: Get.nestedKey(rightV2),
-      observers: [GetObserver(null, rightRouting), AppleSwipeBackObserver()],
+      observers: [GetObserver(null, rightRouting), AppleSwipeBackObserver(trackRootStack: false)],
       onGenerateInitialRoutes: (_, __) => [
         GetPageRoute(
           settings: const RouteSettings(name: Routes.blank),

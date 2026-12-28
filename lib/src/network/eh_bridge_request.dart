@@ -215,8 +215,29 @@ class EhBridgeRequest {
     return _post('/api/galleries/$gid/cache115');
   }
 
+  Future<Map<String, dynamic>> cacheAuthorZhUncensored(
+    String authorId, {
+    bool syncFirst = false,
+    int maxPages = 8,
+  }) {
+    return _post(
+      '/api/authors/${Uri.encodeComponent(authorId)}/cache-zh-uncensored',
+      data: {
+        'sync_first': syncFirst,
+        'max_pages': maxPages,
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> archiveGallery(int gid) {
     return _post('/api/galleries/$gid/archive');
+  }
+
+  Future<Map<String, dynamic>> deleteGalleryPages(int gid, List<String> names) {
+    return _post(
+      '/api/galleries/$gid/pages/delete',
+      data: {'names': names},
+    );
   }
 
   Future<Map<String, dynamic>> updateCustomTags(

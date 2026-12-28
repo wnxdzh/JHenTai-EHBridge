@@ -416,6 +416,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
         HapticFeedback.selectionClick();
         Navigator.of(context).push(
           CupertinoPageRoute<void>(
+            settings: const RouteSettings(name: '/eh_bridge_author'),
             builder: (_) => EhBridgeAuthorDetailPage(authorId: id, initialAuthor: author),
           ),
         ).then((_) {

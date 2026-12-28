@@ -120,6 +120,7 @@ class _EhBridgePushSheetBody extends StatefulWidget {
 class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
   late int _selectedIdx;
   bool _alsoCache115 = ehBridgeSetting.autoCache115.value;
+  bool _alsoCacheZhUncMax = ehBridgeSetting.autoCacheZhUncensoredMax.value;
   bool _busy = false;
   bool _done = false;
   String? _statusMsg;
@@ -207,6 +208,7 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
           name: target.name,
           alias: target.displayAlias,
           coverGid: widget.gid,
+          maxPages: _alsoCacheZhUncMax ? 8 : 3,
         );
         final int synced = int.tryParse('${syncRes['synced_count'] ?? 0}') ?? 0;
         summary = '✅ 已收藏「${target.displayAlias.isNotEmpty ? target.displayAlias : target.name}」并同步 $synced 部画廊';
@@ -214,7 +216,20 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
         summary = '✅ 已推送本作至漫画库（未标注作者标签）';
       }
 
-      if (_alsoCache115) {
+      if (_alsoCacheZhUncMax && target != null && target.name.isNotEmpty) {
+        try {
+          if (mounted) {
+            setState(() => _statusMsg = '$summary\n⚡ 正在自动筛选中文无修正最大体积版并推送 115...');
+          }
+          final Map<String, dynamic> zhRes = await ehBridgeRequest.cacheAuthorZhUncensored(
+            target.id,
+            syncFirst: false,
+          );
+          summary += '\n${zhRes['message'] ?? '⚡ 已执行一键下载中文无修正'}';
+        } catch (e) {
+          summary += '\n⚠️ 中文无修正批量下载提示：$e';
+        }
+      } else if (_alsoCache115) {
         try {
           final Map<String, dynamic> c115 = await ehBridgeRequest.pushGalleryTo115(widget.gid);
           summary += '\n${c115['message'] ?? '☁️ 已提交 115 云下载'}';
@@ -431,23 +446,58 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
             AppleGlassCard(
               borderRadius: 16,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '同时提交 115 云下载并自动归档',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppleGlass.primaryText(context)),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '同时下载本作到 115 并自动归档',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: AppleGlass.primaryText(context)),
+                        ),
+                      ),
+                      CupertinoSwitch(
+                        value: _alsoCache115,
+                        activeTrackColor: accent,
+                        onChanged: _busy
+                            ? null
+                            : (bool val) {
+                                setState(() => _alsoCache115 = val);
+                                ehBridgeSetting.saveAutoCache115(val);
+                              },
+                      ),
+                    ],
                   ),
-                  CupertinoSwitch(
-                    value: _alsoCache115,
-                    activeTrackColor: accent,
-                    onChanged: _busy
-                        ? null
-                        : (bool val) {
-                            setState(() => _alsoCache115 = val);
-                            ehBridgeSetting.saveAutoCache115(val);
-                          },
+                  Divider(height: 10, thickness: 0.5, color: AppleGlass.borderSubtle(context)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '⚡ 一键下载作者全部「中文无修正」',
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                            ),
+                            Text(
+                              '自动去重，同名重复只选体积最大的一个',
+                              style: TextStyle(fontSize: 11, color: AppleGlass.secondaryText(context)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      CupertinoSwitch(
+                        value: _alsoCacheZhUncMax,
+                        activeTrackColor: const Color(0xFF10B981),
+                        onChanged: _busy
+                            ? null
+                            : (bool val) {
+                                setState(() => _alsoCacheZhUncMax = val);
+                                ehBridgeSetting.saveAutoCacheZhUncensoredMax(val);
+                              },
+                      ),
+                    ],
                   ),
                 ],
               ),

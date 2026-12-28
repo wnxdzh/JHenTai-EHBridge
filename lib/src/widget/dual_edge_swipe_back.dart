@@ -1,5 +1,6 @@
 /// Global Dual-Edge (Left & Right) Swipe-Back Gesture with Taptic Haptics & Apple Liquid Glass
-/// Bezier Edge Indicator — yields right edge to Home's Quick Search drawer when at root
+/// Bezier Edge Indicator — strictly tracks pushed PageRoutes so root/blank screens & Quick Search
+/// can NEVER misfire or pop into a frozen white overlay
 /// (AI-assisted UI/UX enhancement for jiangtian616/JHenTai, Apache-2.0).
 import 'dart:math' as math;
 
@@ -8,14 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/pages/home_page.dart';
-import 'package:jhentai/src/pages/layout/mobile_v2/mobile_layout_page_v2_state.dart';
 import 'package:jhentai/src/routes/routes.dart';
 import 'package:jhentai/src/setting/preference_setting.dart';
 import 'package:jhentai/src/setting/style_setting.dart';
-import 'package:jhentai/src/utils/route_util.dart';
 
-/// Tracks route transitions across root and nested navigators so edge-swipe knows
-/// in real time whether the current view can pop or is already at root (Home).
+/// Tracks pushed routes strictly across root and nested navigators so edge swipe-back
+/// ONLY activates on real pushed sub-pages (never on Home, Quick Search drawer, BlankPage, or LockPage).
 class AppleSwipeBackController {
   AppleSwipeBackController._();
 
@@ -23,6 +22,54 @@ class AppleSwipeBackController {
   static int routeEpoch = 0;
   static int userGestureEpoch = 0;
   static bool activeCupertinoUserGesture = false;
+  static bool _popInFlight = false;
+
+  static final List<Route<dynamic>> _rootStack = [];
+
+  static const Set<String> _protectedRootRoutes = {
+    Routes.home,
+    Routes.mobileLayoutV2,
+    Routes.desktopHome,
+    Routes.lock,
+    Routes.blank,
+  };
+
+  static bool _isProtectedRoute(Route<dynamic>? route) {
+    if (route == null) return true;
+    final String? cleanName = route.settings.name?.split('?').first;
+    if (cleanName != null && _protectedRootRoutes.contains(cleanName)) {
+      return true;
+    }
+    return false;
+  }
+
+  static void onRoutePushed(Route<dynamic> route) {
+    if (!_rootStack.contains(route)) {
+      _rootStack.add(route);
+    }
+    notifyRouteChanged();
+  }
+
+  static void onRoutePopped(Route<dynamic> route) {
+    _rootStack.remove(route);
+    notifyRouteChanged();
+  }
+
+  static void onRouteRemoved(Route<dynamic> route) {
+    _rootStack.remove(route);
+    notifyRouteChanged();
+  }
+
+  static void onRouteReplaced({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final int idx = oldRoute != null ? _rootStack.indexOf(oldRoute) : -1;
+    if (idx >= 0 && newRoute != null) {
+      _rootStack[idx] = newRoute;
+    } else {
+      if (oldRoute != null) _rootStack.remove(oldRoute);
+      if (newRoute != null && !_rootStack.contains(newRoute)) _rootStack.add(newRoute);
+    }
+    notifyRouteChanged();
+  }
 
   static void notifyRouteChanged() {
     routeEpoch++;
@@ -40,80 +87,145 @@ class AppleSwipeBackController {
     activeCupertinoUserGesture = false;
   }
 
-  /// Returns `true` if any active route/dialog/bottom-sheet can be popped right now.
-  /// Returns `false` on root Home screen (so right-edge opens Quick Search cleanly) or on LockPage.
+  /// Strict eligibility check:
+  /// Only `true` when there is a real non-root `PageRoute` on top (`_rootStack.length >= 2`,
+  /// or >= 2 routes in tablet right/left column) AND top route is not Home/Lock/Blank!
+  /// Notice: LocalHistoryEntry (like Scaffold drawer / endDrawer Quick Search) does NOT count!
   static bool canPopAnyRoute() {
-    if (isRouteAtTop(Routes.lock)) {
-      return false;
+    // 1. Check root navigator first
+    if (_rootStack.isNotEmpty) {
+      final Route<dynamic> top = _rootStack.last;
+      if ((top.settings.name?.split('?').first) == Routes.lock) {
+        return false;
+      }
+      final int pageCount = _rootStack.whereType<PageRoute<dynamic>>().length;
+      if (_rootStack.length >= 2 &&
+          pageCount >= 2 &&
+          top is PageRoute<dynamic> &&
+          !top.isFirst &&
+          !_isProtectedRoute(top) &&
+          (Get.key.currentState?.canPop() == true)) {
+        return true;
+      }
     }
 
-    if (Get.key.currentState?.canPop() == true) {
-      return true;
-    }
-
+    // 2. Tablet / Desktop nested columns (only if >= 2 routes in that column and top != Blank/Home)
     if (!styleSetting.isInMobileLayout) {
       final int rightId = styleSetting.isInV2Layout ? rightV2 : right;
       final int leftId = styleSetting.isInV2Layout ? leftV2 : left;
-      if (Get.global(rightId).currentState?.canPop() == true) {
+      final NavigatorState? rightNav = Get.global(rightId).currentState;
+      final NavigatorState? leftNav = Get.global(leftId).currentState;
+
+      // Require rightRouting / leftRouting not on protected blank/home base
+      final String rCur = rightRouting.current.split('?').first;
+      if (rightNav != null &&
+          rightNav.canPop() &&
+          rCur.isNotEmpty &&
+          !_protectedRootRoutes.contains(rCur)) {
         return true;
       }
-      if (Get.global(leftId).currentState?.canPop() == true) {
+
+      final String lCur = leftRouting.current.split('?').first;
+      if (leftNav != null &&
+          leftNav.canPop() &&
+          lCur.isNotEmpty &&
+          !_protectedRootRoutes.contains(lCur)) {
         return true;
       }
     }
+
     return false;
   }
 
-  /// Safely pops the top-most route (dialog/sheet/detail/reader/nested column).
+  /// Safely pops only a genuine top sub-page (never pops root Home/Blank/Drawer/Lock).
   static Future<bool> popTopAnyRoute() async {
-    if (isRouteAtTop(Routes.lock)) {
+    if (_popInFlight) return false;
+    if (!canPopAnyRoute()) return false;
+
+    _popInFlight = true;
+    try {
+      if (_rootStack.length >= 2) {
+        final Route<dynamic> top = _rootStack.last;
+        if (top is PageRoute<dynamic> && !top.isFirst && !_isProtectedRoute(top)) {
+          final NavigatorState? nav = Get.key.currentState;
+          if (nav != null && nav.canPop() && !nav.userGestureInProgress) {
+            return await nav.maybePop();
+          }
+          return false;
+        }
+      }
+
+      if (!styleSetting.isInMobileLayout) {
+        final int rightId = styleSetting.isInV2Layout ? rightV2 : right;
+        final int leftId = styleSetting.isInV2Layout ? leftV2 : left;
+        final NavigatorState? rightNav = Get.global(rightId).currentState;
+        final String rCur = rightRouting.current.split('?').first;
+        if (rightNav != null &&
+            rightNav.canPop() &&
+            !rightNav.userGestureInProgress &&
+            rCur.isNotEmpty &&
+            !_protectedRootRoutes.contains(rCur)) {
+          return await rightNav.maybePop();
+        }
+
+        final NavigatorState? leftNav = Get.global(leftId).currentState;
+        final String lCur = leftRouting.current.split('?').first;
+        if (leftNav != null &&
+            leftNav.canPop() &&
+            !leftNav.userGestureInProgress &&
+            lCur.isNotEmpty &&
+            !_protectedRootRoutes.contains(lCur)) {
+          return await leftNav.maybePop();
+        }
+      }
       return false;
+    } finally {
+      Future<void>.delayed(const Duration(milliseconds: 280), () {
+        _popInFlight = false;
+      });
     }
-
-    final ScaffoldState? homeScaffold = MobileLayoutPageV2State.scaffoldKey.currentState;
-    if (homeScaffold != null && (homeScaffold.isDrawerOpen || homeScaffold.isEndDrawerOpen) && Get.key.currentState?.canPop() != true) {
-      homeScaffold.closeDrawer();
-      homeScaffold.closeEndDrawer();
-      return true;
-    }
-
-    if (Get.key.currentState?.canPop() == true) {
-      return await Get.key.currentState!.maybePop();
-    }
-
-    if (!styleSetting.isInMobileLayout) {
-      final int rightId = styleSetting.isInV2Layout ? rightV2 : right;
-      final int leftId = styleSetting.isInV2Layout ? leftV2 : left;
-      if (Get.global(rightId).currentState?.canPop() == true) {
-        return await Get.global(rightId).currentState!.maybePop();
-      }
-      if (Get.global(leftId).currentState?.canPop() == true) {
-        return await Get.global(leftId).currentState!.maybePop();
-      }
-    }
-    return false;
   }
 }
 
 class AppleSwipeBackObserver extends NavigatorObserver {
+  final bool trackRootStack;
+
+  AppleSwipeBackObserver({this.trackRootStack = true});
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    AppleSwipeBackController.notifyRouteChanged();
+    if (trackRootStack) {
+      AppleSwipeBackController.onRoutePushed(route);
+    } else {
+      AppleSwipeBackController.notifyRouteChanged();
+    }
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    AppleSwipeBackController.notifyRouteChanged();
+    if (trackRootStack) {
+      AppleSwipeBackController.onRoutePopped(route);
+    } else {
+      AppleSwipeBackController.notifyRouteChanged();
+    }
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    AppleSwipeBackController.notifyRouteChanged();
+    if (trackRootStack) {
+      AppleSwipeBackController.onRouteRemoved(route);
+    } else {
+      AppleSwipeBackController.notifyRouteChanged();
+    }
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    AppleSwipeBackController.notifyRouteChanged();
+    if (trackRootStack) {
+      AppleSwipeBackController.onRouteReplaced(newRoute: newRoute, oldRoute: oldRoute);
+    } else {
+      AppleSwipeBackController.notifyRouteChanged();
+    }
   }
 
   @override
@@ -129,8 +241,8 @@ class AppleSwipeBackObserver extends NavigatorObserver {
 
 /// Wraps the root Navigator host inside [AppManager] to provide:
 /// 1. Left-edge swipe-back (enhancing native Cupertino route pop with crisp Taptic haptics & non-Cupertino fallback).
-/// 2. Right-edge swipe-back across ALL pushed pages with a live Apple Liquid Glass fluid Bezier tab & haptics.
-/// 3. Automatic pass-through on the root Home screen so swiping from the right edge opens Quick Search seamlessly.
+/// 2. Right-edge swipe-back ONLY across real pushed sub-pages with a live Apple Liquid Glass fluid Bezier tab & haptics.
+/// 3. 100% pass-through on Home / Blank / Drawer screens so Quick Search endDrawer opens & closes seamlessly.
 class DualEdgeSwipeBackOverlay extends StatefulWidget {
   final Widget child;
 
@@ -141,7 +253,7 @@ class DualEdgeSwipeBackOverlay extends StatefulWidget {
 }
 
 class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> with SingleTickerProviderStateMixin {
-  static const double _edgeTriggerZone = 26.0;
+  static const double _edgeTriggerZone = 24.0;
   static const double _popThreshold = 52.0;
   static const double _cancelThreshold = 40.0;
   static const double _flickVelocity = 340.0;
@@ -158,7 +270,7 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
   double _leftFallbackProgress = 0.0;
   double _leftPointerY = 0.0;
 
-  // Active Right-Edge tracking (yields cleanly when at root Home screen)
+  // Active Right-Edge tracking (strictly disabled on root Home / Blank screens)
   bool _rightDragging = false;
   double _rightDragPx = 0.0;
   double _rightPointerY = 0.0;
@@ -206,11 +318,6 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
     if (!_swipeBackEnabled) return;
     if (e.position.dx <= _edgeTriggerZone && _leftPointerId == null) {
       if (!AppleSwipeBackController.canPopAnyRoute()) return;
-      // If Home left drawer is currently open, let drawer close handle gestures cleanly
-      final ScaffoldState? sc = MobileLayoutPageV2State.scaffoldKey.currentState;
-      if (sc != null && sc.isDrawerOpen && Get.key.currentState?.canPop() != true) {
-        return;
-      }
 
       _leftPointerId = e.pointer;
       _leftStartPos = e.position;
@@ -249,7 +356,6 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
       _leftVibrated = false;
     }
 
-    // Only draw fallback liquid glass edge curve on left if Cupertino native interactive back did NOT start
     final bool cupertinoActive = AppleSwipeBackController.userGestureEpoch != _leftStartGestureEpoch ||
         AppleSwipeBackController.activeCupertinoUserGesture;
     if (!cupertinoActive) {
@@ -292,7 +398,6 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
 
     if (!shouldPop) return;
 
-    // Wait a brief moment for Cupertino interactive pop to finish settling if it owns the gesture
     Future<void>.delayed(const Duration(milliseconds: 24), () async {
       final bool routeChanged = AppleSwipeBackController.routeEpoch != startRouteEpoch;
       final bool cupertinoHandled = AppleSwipeBackController.userGestureEpoch != startGestureEpoch;
@@ -304,7 +409,7 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
         return;
       }
 
-      if (!cupertinoHandled) {
+      if (!cupertinoHandled && AppleSwipeBackController.canPopAnyRoute()) {
         if (!alreadyVibrated) {
           HapticFeedback.mediumImpact();
         }
@@ -315,6 +420,7 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
 
   // ---------- Active Right Edge Handlers ----------
   void _onRightDragStart(DragStartDetails details) {
+    if (!AppleSwipeBackController.canPopAnyRoute()) return;
     _retractCtrl.stop();
     setState(() {
       _rightDragging = true;
@@ -345,14 +451,14 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
     if (!_rightDragging) return;
     final double drag = _rightDragPx;
     final bool vibrated = _rightVibrated;
-    final double vx = details.velocity.pixelsPerSecond.dx; // negative means swiping left
+    final double vx = details.velocity.pixelsPerSecond.dx;
 
     _rightDragging = false;
     _rightVibrated = false;
     _animateRetract(isLeft: false, from: drag);
 
     final bool shouldPop = drag >= _popThreshold || (vx <= -_flickVelocity && drag >= 18.0);
-    if (shouldPop) {
+    if (shouldPop && AppleSwipeBackController.canPopAnyRoute()) {
       if (!vibrated) {
         HapticFeedback.mediumImpact();
       }
@@ -383,8 +489,7 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
         ),
 
         // Dynamic right-edge trigger strip:
-        // Active ONLY when a page/sheet/dialog can be popped;
-        // completely invisible & ignored at Home so Quick Search endDrawer opens normally!
+        // Active ONLY when >= 2 real PageRoutes exist (never on Home, BlankPage, or Drawer!).
         ValueListenableBuilder<bool>(
           valueListenable: AppleSwipeBackController.canPopNotifier,
           builder: (BuildContext context, bool canPop, _) {
@@ -410,7 +515,6 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
           },
         ),
 
-        // Right-edge Apple Liquid Glass fluid edge indicator
         if (_rightDragPx > 1.0)
           Positioned.fill(
             child: IgnorePointer(
@@ -424,7 +528,6 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
             ),
           ),
 
-        // Left-edge fallback fluid edge indicator (shown only when native Cupertino pop did not draw)
         if (_leftFallbackProgress > 1.0)
           Positioned.fill(
             child: IgnorePointer(
@@ -462,7 +565,7 @@ class _FluidEdgeBackIndicator extends StatelessWidget {
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     final double ratio = (dragPx / threshold).clamp(0.0, 1.35);
     final double peakWidth = 10.0 + 26.0 * math.min(ratio, 1.15);
-    final double curveHeight = 148.0;
+    const double curveHeight = 148.0;
     final double clampedY = centerY.clamp(110.0, MediaQuery.sizeOf(context).height - 110.0);
 
     return CustomPaint(
@@ -525,7 +628,7 @@ class _EdgeBezierPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final double edgeX = isLeft ? 0.0 : size.width;
     final double dir = isLeft ? 1.0 : -1.0;
-    final double halfH = curveHeight * 0.5;
+    const double halfH = 74.0;
     final double topY = centerY - halfH;
     final double bottomY = centerY + halfH;
 

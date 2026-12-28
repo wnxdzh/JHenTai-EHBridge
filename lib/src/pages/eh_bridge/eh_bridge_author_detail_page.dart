@@ -175,6 +175,35 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     });
   }
 
+  Future<void> _openReader(int gid, String title, {bool manageMode = false}) async {
+    final bool? modified = await Navigator.of(context).push<bool>(
+      CupertinoPageRoute<bool>(
+        settings: const RouteSettings(name: '/eh_bridge_reader'),
+        builder: (_) => EhBridgeReaderPage(
+          gid: gid,
+          title: title,
+          initialManageMode: manageMode,
+        ),
+      ),
+    );
+    if (modified == true && mounted) {
+      _loadWorks(silent: true);
+    }
+  }
+
+  Future<void> _cacheZhUncensoredLargest() async {
+    HapticFeedback.mediumImpact();
+    await _runBusy('⚡ 正在筛选中文无修正最大体积版本并推送 115...', () async {
+      final Map<String, dynamic> res = await ehBridgeRequest.cacheAuthorZhUncensored(
+        widget.authorId,
+        syncFirst: false,
+      );
+      toast((res['message'] ?? '已执行一键下载中文无修正').toString(), isShort: false);
+      await _loadWorks(silent: true);
+      ehBridgeSetting.reloadNonce.value++;
+    });
+  }
+
   Future<void> _openRelatedCreator(Map<String, dynamic> rel) async {
     final String relId = (rel['id'] ?? '').toString();
     final String ns = (rel['ns'] ?? 'group').toString();
@@ -191,6 +220,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     if (!mounted) return;
     await Navigator.of(context).push(
       CupertinoPageRoute<void>(
+        settings: const RouteSettings(name: '/eh_bridge_author'),
         builder: (_) => EhBridgeAuthorDetailPage(authorId: relId),
       ),
     );
@@ -206,6 +236,13 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
       title: displayName,
       subtitle: widget.authorId,
       actions: [
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.bolt_fill,
+          title: '一键下载中文无修正（选最大版）',
+          subtitle: '筛选全部中文 + 无修正作品，同名重复只取最大体积',
+          iconColor: const Color(0xFF10B981),
+          onTap: _cacheZhUncensoredLargest,
+        ),
         AppleGlassSheetAction(
           icon: CupertinoIcons.arrow_2_circlepath,
           title: '快速增量追更',
@@ -322,11 +359,21 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
         .first
         .trim();
 
+    final bool isCached = (item['cache_state'] ?? '') == 'cached' && (item['local_path'] ?? '').toString().isNotEmpty;
+
     showAppleGlassActionSheet(
       context: context,
       title: title,
       subtitle: 'GID $gid · ${item['filecount'] ?? 0} 页 · ${item['torrent_size'] ?? '未知体积'}',
       actions: [
+        if (isCached)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.square_grid_3x2_fill,
+            title: '删减广告页（三列管理）',
+            subtitle: '浏览缩小图并删除多余广告页面',
+            iconColor: CupertinoColors.systemRed,
+            onTap: () => _openReader(gid, title, manageMode: true),
+          ),
         if (cleanCore.isNotEmpty)
           AppleGlassSheetAction(
             icon: CupertinoIcons.cart_fill,
@@ -983,6 +1030,21 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                   ),
                 ),
               ],
+              const SizedBox(width: 10),
+              AppleGlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                color: const Color(0xFF10B981).withValues(alpha: dark ? 0.25 : 0.15),
+                borderColor: const Color(0xFF10B981).withValues(alpha: 0.45),
+                onTap: _cacheZhUncensoredLargest,
+                child: Text(
+                  '⚡ 下载中文无修正(最大版)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: dark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -1231,9 +1293,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
       borderRadius: 20,
       padding: const EdgeInsets.all(11),
       onTap: isCached
-          ? () => Navigator.of(context).push(
-                CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: gid, title: title)),
-              )
+          ? () => _openReader(gid, title)
           : () => _openWorkActions(item),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1301,9 +1361,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
                         color: const Color(0xFF10B981),
                         borderColor: Colors.transparent,
-                        onTap: () => Navigator.of(context).push(
-                          CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: gid, title: title)),
-                        ),
+                        onTap: () => _openReader(gid, title),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -1377,11 +1435,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
-                onTap: hasCached
-                    ? () => Navigator.of(context).push(
-                          CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: cachedGid, title: title)),
-                        )
-                    : null,
+                onTap: hasCached ? () => _openReader(cachedGid, title) : null,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(13),
                   child: ExtendedImage.network(
@@ -1435,9 +1489,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
                             color: const Color(0xFF10B981),
                             borderColor: Colors.transparent,
-                            onTap: () => Navigator.of(context).push(
-                              CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: cachedGid, title: title)),
-                            ),
+                            onTap: () => _openReader(cachedGid, title),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1535,9 +1587,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                       AppleGlassPill(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                         color: const Color(0xFF10B981).withValues(alpha: 0.16),
-                        onTap: () => Navigator.of(context).push(
-                          CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: vGid, title: (v['title_jpn'] ?? v['title'] ?? '').toString())),
-                        ),
+                        onTap: () => _openReader(vGid, (v['title_jpn'] ?? v['title'] ?? '').toString()),
                         child: const Text('阅读', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF10B981))),
                       )
                     else if ((v['torrent_hash'] ?? '').toString().isNotEmpty)

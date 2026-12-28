@@ -12,6 +12,7 @@ class EhBridgeSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
   final RxString serverUrl = ''.obs;
   final RxString apiToken = ''.obs;
   final RxBool autoCache115 = false.obs;
+  final RxBool autoCacheZhUncensoredMax = false.obs;
 
   /// Incremented whenever configuration changes so the built-in EH-Bridge tab reloads cleanly.
   final RxInt reloadNonce = 0.obs;
@@ -53,6 +54,7 @@ class EhBridgeSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
     serverUrl.value = (map['serverUrl'] ?? '').toString();
     apiToken.value = (map['apiToken'] ?? '').toString();
     autoCache115.value = map['autoCache115'] == true;
+    autoCacheZhUncensoredMax.value = map['autoCacheZhUncensoredMax'] == true;
   }
 
   @override
@@ -61,6 +63,7 @@ class EhBridgeSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
       'serverUrl': serverUrl.value,
       'apiToken': apiToken.value,
       'autoCache115': autoCache115.value,
+      'autoCacheZhUncensoredMax': autoCacheZhUncensoredMax.value,
     });
   }
 
@@ -98,6 +101,11 @@ class EhBridgeSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
 
   Future<void> saveAutoCache115(bool value) async {
     autoCache115.value = value;
+    await saveBeanConfig();
+  }
+
+  Future<void> saveAutoCacheZhUncensoredMax(bool value) async {
+    autoCacheZhUncensoredMax.value = value;
     await saveBeanConfig();
   }
 }
