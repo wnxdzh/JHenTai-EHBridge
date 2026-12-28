@@ -205,8 +205,23 @@ class EhBridgeRequest {
     return _post('/api/authors/${Uri.encodeComponent(authorId)}/probe-links');
   }
 
-  Future<Map<String, dynamic>> runAuthorAiCheck(String authorId) {
-    return _post('/api/authors/${Uri.encodeComponent(authorId)}/ai-check');
+  Future<Map<String, dynamic>> aiSearchAuthorLinks(String authorId) {
+    return _post('/api/authors/${Uri.encodeComponent(authorId)}/ai-official-search');
+  }
+
+  Future<Map<String, dynamic>> runAuthorAiCheck(
+    String authorId, {
+    bool? requireChinese,
+    bool? requireUncensored,
+    bool? autoPush,
+    bool? syncFirst,
+  }) {
+    final Map<String, dynamic> body = {};
+    if (requireChinese != null) body['require_chinese'] = requireChinese;
+    if (requireUncensored != null) body['require_uncensored'] = requireUncensored;
+    if (autoPush != null) body['auto_push'] = autoPush;
+    if (syncFirst != null) body['sync_first'] = syncFirst;
+    return _post('/api/authors/${Uri.encodeComponent(authorId)}/ai-check', data: body);
   }
 
   Future<Map<String, dynamic>> runAuthorAiDedup(String authorId) {
@@ -283,6 +298,10 @@ class EhBridgeRequest {
 
   Future<Map<String, dynamic>> fetchGalleryPages(int gid) {
     return _get('/api/galleries/$gid/pages');
+  }
+
+  Future<Map<String, dynamic>> fetchReaderCatalog() {
+    return _get('/api/reader/catalog');
   }
 
   // ---------- Library / Cache Scans & Settings ----------

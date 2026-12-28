@@ -301,6 +301,10 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
 
   bool autoArchive = initial['auto_archive'] != false;
   bool deleteAfter = initial['delete_after_archive'] != false;
+  bool aiChaseZh = initial['ai_chase_require_chinese'] != false;
+  bool aiChaseUnc = initial['ai_chase_require_uncensored'] != false;
+  bool aiChaseSync = initial['ai_chase_sync_before_check'] != false;
+  bool aiChaseAutoPush = initial['ai_chase_auto_push_115'] == true;
   final bool has115 = initial['cloud115_cookie_configured'] == true;
   final bool hasEhCookie = initial['eh_cookie_configured'] == true;
   final bool hasAiKey = initial['ai_api_key_configured'] == true;
@@ -538,6 +542,66 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
                     }).toList(),
                   ),
                 ],
+                const SizedBox(height: 16),
+                Text(
+                  'AI 一键追更默认偏好',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppleGlass.secondaryText(ctx)),
+                ),
+                const SizedBox(height: 8),
+                AppleGlassCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('只追更「中文」作品', style: TextStyle(fontSize: 13.5, color: AppleGlass.primaryText(ctx))),
+                          ),
+                          CupertinoSwitch(
+                            value: aiChaseZh,
+                            onChanged: (bool v) => setState(() => aiChaseZh = v),
+                          ),
+                        ],
+                      ),
+                      Divider(height: 1, color: AppleGlass.border(ctx)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('只追更「无修正」作品', style: TextStyle(fontSize: 13.5, color: AppleGlass.primaryText(ctx))),
+                          ),
+                          CupertinoSwitch(
+                            value: aiChaseUnc,
+                            onChanged: (bool v) => setState(() => aiChaseUnc = v),
+                          ),
+                        ],
+                      ),
+                      Divider(height: 1, color: AppleGlass.border(ctx)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('追更前先增量同步 E 站', style: TextStyle(fontSize: 13.5, color: AppleGlass.primaryText(ctx))),
+                          ),
+                          CupertinoSwitch(
+                            value: aiChaseSync,
+                            onChanged: (bool v) => setState(() => aiChaseSync = v),
+                          ),
+                        ],
+                      ),
+                      Divider(height: 1, color: AppleGlass.border(ctx)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('分析完自动推入 115 下载', style: TextStyle(fontSize: 13.5, color: AppleGlass.primaryText(ctx))),
+                          ),
+                          CupertinoSwitch(
+                            value: aiChaseAutoPush,
+                            onChanged: (bool v) => setState(() => aiChaseAutoPush = v),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
                 if (statusTip != null) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -612,6 +676,10 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
                                     'ai_base_url': aiUrlCtrl.text.trim(),
                                     if (aiKeyCtrl.text.trim().isNotEmpty) 'ai_api_key': aiKeyCtrl.text.trim(),
                                     'ai_model': aiModelCtrl.text.trim(),
+                                    'ai_chase_require_chinese': aiChaseZh,
+                                    'ai_chase_require_uncensored': aiChaseUnc,
+                                    'ai_chase_sync_before_check': aiChaseSync,
+                                    'ai_chase_auto_push_115': aiChaseAutoPush,
                                   });
                                   HapticFeedback.lightImpact();
                                   toast('设置已保存');

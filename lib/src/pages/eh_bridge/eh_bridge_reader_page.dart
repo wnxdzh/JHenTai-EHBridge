@@ -29,12 +29,16 @@ class _ReaderPageItem {
 class EhBridgeReaderPage extends StatefulWidget {
   final int gid;
   final String title;
+  final String? authorId;
+  final String? authorName;
   final bool initialManageMode;
 
   const EhBridgeReaderPage({
     super.key,
     required this.gid,
     required this.title,
+    this.authorId,
+    this.authorName,
     this.initialManageMode = false,
   });
 
@@ -46,13 +50,21 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   static const Color _hudFill = Color(0xE8141822);
   static const Color _hudBorder = Color(0x26FFFFFF);
 
+  late int _currentGid;
+  String? _currentAuthorId;
+  String? _currentAuthorName;
+  List<Map<String, dynamic>> _catalogItems = [];
+  List<Map<String, dynamic>> _catalogAuthors = [];
+
   bool _loading = true;
   bool _deleting = false;
+  bool _switchingBook = false;
   String? _error;
   List<_ReaderPageItem> _pages = [];
   String _resolvedTitle = '';
 
   bool _verticalMode = true;
+  bool _autoNextEnabled = true;
   bool _showHud = true;
   bool _manageMode = false;
   bool _modified = false;
@@ -63,6 +75,7 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   final ValueNotifier<int?> _scrubPageNotifier = ValueNotifier<int?>(null);
 
   DateTime _ignoreScrollSyncUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _ignoreAutoNextUntil = DateTime.fromMillisecondsSinceEpoch(0);
   final Set<String> _selectedRelPaths = {};
   final ScrollController _scrollCtrl = ScrollController();
   late final ExtendedPageController _pageCtrl;
@@ -70,10 +83,14 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   @override
   void initState() {
     super.initState();
+    _currentGid = widget.gid;
+    _currentAuthorId = widget.authorId;
+    _currentAuthorName = widget.authorName;
     _resolvedTitle = widget.title;
     _manageMode = widget.initialManageMode;
     _pageCtrl = ExtendedPageController(initialPage: 0);
     _loadPages();
+    _loadCatalog();
   }
 
   @override
@@ -112,18 +129,94 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
     }
   }
 
+  Future<void> _loadCatalog() async {
+    try {
+      final Map<String, dynamic> cat = await ehBridgeRequest.fetchReaderCatalog();
+      if (!mounted) return;
+      final List<Map<String, dynamic>> items = ((cat['items'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final List<Map<String, dynamic>> authors = ((cat['authors'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      setState(() {
+        _catalogItems = items;
+        _catalogAuthors = authors;
+        for (final Map<String, dynamic> it in items) {
+          if (int.tryParse('${it['gid']}') == _currentGid) {
+            _currentAuthorId ??= (it['author_id'] ?? '').toString();
+            _currentAuthorName ??= (it['author_name'] ?? '').toString();
+            break;
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
+  Map<String, dynamic>? _adjacentBook(int delta) {
+    if (_catalogItems.length <= 1) return null;
+    final int idx = _catalogItems.indexWhere((e) => int.tryParse('${e['gid']}') == _currentGid);
+    if (idx < 0) return _catalogItems.first;
+    final int nxt = (idx + delta + _catalogItems.length) % _catalogItems.length;
+    if (nxt == idx) return null;
+    return _catalogItems[nxt];
+  }
+
+  Future<void> _switchToGallery(Map<String, dynamic> target) async {
+    final int nextGid = int.tryParse('${target['gid']}') ?? 0;
+    if (nextGid <= 0 || nextGid == _currentGid || _switchingBook) return;
+    final String prevAid = _currentAuthorId ?? '';
+    final String nextAid = (target['author_id'] ?? '').toString();
+    final String nextAuthor = (target['author_name'] ?? '').toString();
+    final String nextTitle = (target['title'] ?? 'GID $nextGid').toString();
+
+    _switchingBook = true;
+    _ignoreAutoNextUntil = DateTime.now().add(const Duration(milliseconds: 2000));
+    clearMemoryImageCache();
+
+    setState(() {
+      _currentGid = nextGid;
+      _currentAuthorId = nextAid.isNotEmpty ? nextAid : _currentAuthorId;
+      _currentAuthorName = nextAuthor.isNotEmpty ? nextAuthor : _currentAuthorName;
+      _resolvedTitle = nextTitle;
+      _manageMode = false;
+      _selectedRelPaths.clear();
+      _scrubPageNotifier.value = null;
+      _currentPageNotifier.value = 0;
+    });
+
+    final bool crossAuthor = prevAid.isNotEmpty && nextAid.isNotEmpty && prevAid != nextAid;
+    toast(crossAuthor && nextAuthor.isNotEmpty ? '跨作者连播：$nextAuthor · $nextTitle' : '切换：$nextTitle');
+
+    await _loadPages();
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _ignoreScrollSyncUntil = DateTime.now().add(const Duration(milliseconds: 300));
+      if (_verticalMode && _scrollCtrl.hasClients) {
+        _scrollCtrl.jumpTo(0);
+      } else if (!_verticalMode && _pageCtrl.hasClients) {
+        _pageCtrl.jumpToPage(0);
+      }
+      _switchingBook = false;
+    });
+  }
+
   Future<void> _loadPages() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final Map<String, dynamic> data = await ehBridgeRequest.fetchGalleryPages(widget.gid);
+      final Map<String, dynamic> data = await ehBridgeRequest.fetchGalleryPages(_currentGid);
       final List<dynamic> rawPages = (data['pages'] as List?) ?? [];
       if (!mounted) return;
       setState(() {
-        _resolvedTitle = (data['title'] ?? widget.title).toString();
+        _resolvedTitle = (data['title'] ?? _resolvedTitle).toString();
         _parsePages(rawPages);
+        _currentPageNotifier.value = 0;
         _loading = false;
       });
     } catch (e) {
@@ -328,7 +421,7 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
     setState(() => _deleting = true);
     try {
       final List<String> targets = _selectedRelPaths.toList();
-      final Map<String, dynamic> res = await ehBridgeRequest.deleteGalleryPages(widget.gid, targets);
+      final Map<String, dynamic> res = await ehBridgeRequest.deleteGalleryPages(_currentGid, targets);
       clearMemoryImageCache();
       final List<dynamic> newPagesRaw = (res['pages'] as List?) ?? [];
       HapticFeedback.mediumImpact();
@@ -353,6 +446,271 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
       }
       toast(e.toString(), isShort: false);
     }
+  }
+
+  Future<void> _showReaderCatalogSheet() async {
+    if (_catalogAuthors.isEmpty) {
+      await _loadCatalog();
+    }
+    if (!mounted) return;
+    HapticFeedback.selectionClick();
+    bool onlyCurAuthor = false;
+    String filterKw = '';
+    final TextEditingController kwCtrl = TextEditingController();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext ctx) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setModalState) {
+            final double maxH = MediaQuery.sizeOf(ctx).height * 0.78;
+            final double bottomPad = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+            final String q = filterKw.trim().toLowerCase();
+
+            final List<Map<String, dynamic>> sections = _catalogAuthors.where((sec) {
+              if (onlyCurAuthor && (_currentAuthorId ?? '').isNotEmpty) {
+                return (sec['author_id'] ?? '').toString() == _currentAuthorId;
+              }
+              return true;
+            }).toList();
+
+            final List<Widget> listChildren = [];
+            for (final Map<String, dynamic> sec in sections) {
+              final String aName = (sec['author_name'] ?? '').toString();
+              final int rating = int.tryParse('${sec['rating'] ?? 0}') ?? 0;
+              final List<Map<String, dynamic>> items = ((sec['items'] as List?) ?? [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .where((it) {
+                    if (q.isEmpty) return true;
+                    return aName.toLowerCase().contains(q) ||
+                        (it['title'] ?? '').toString().toLowerCase().contains(q) ||
+                        (it['series_title'] ?? '').toString().toLowerCase().contains(q);
+                  })
+                  .toList();
+              if (items.isEmpty) continue;
+
+              listChildren.add(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+                  child: Row(
+                    children: [
+                      if (rating > 0) ...[
+                        const Icon(CupertinoIcons.star_fill, size: 12.5, color: Color(0xFFF59E0B)),
+                        const SizedBox(width: 3),
+                        Text('$rating', style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 12, fontWeight: FontWeight.w700)),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          '$aName · ${items.length} 本',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Color(0xFF93C5FD), fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+
+              for (final Map<String, dynamic> it in items) {
+                final int g = int.tryParse('${it['gid']}') ?? 0;
+                final bool isCur = g == _currentGid;
+                final String partLbl = (it['part_label'] ?? '').toString();
+                final int pages = int.tryParse('${it['filecount'] ?? 0}') ?? 0;
+                listChildren.add(
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _switchToGallery(it);
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 7),
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: isCur ? const Color(0xFF0A84FF).withValues(alpha: 0.24) : Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: isCur ? const Color(0xFF0A84FF) : Colors.white.withValues(alpha: 0.12),
+                          width: isCur ? 1.4 : 0.7,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: ExtendedImage.network(
+                              ehBridgeRequest.coverUrl(g),
+                              width: 44,
+                              height: 60,
+                              cache: true,
+                              fit: BoxFit.cover,
+                              clearMemoryCacheWhenDispose: true,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (partLbl.isNotEmpty || isCur || it['effective_uncensored'] == true || it['is_chinese'] == true)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 3),
+                                    child: Wrap(
+                                      spacing: 5,
+                                      children: [
+                                        if (isCur)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(color: const Color(0xFF0A84FF), borderRadius: BorderRadius.circular(6)),
+                                            child: const Text('阅读中', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                                          ),
+                                        if (partLbl.isNotEmpty)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(color: const Color(0xFF8B5CF6).withValues(alpha: 0.35), borderRadius: BorderRadius.circular(6)),
+                                            child: Text('第 $partLbl', style: const TextStyle(color: Color(0xFFDDD6FE), fontSize: 10, fontWeight: FontWeight.w700)),
+                                          ),
+                                        if (it['effective_uncensored'] == true)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.25), borderRadius: BorderRadius.circular(6)),
+                                            child: const Text('无修正', style: TextStyle(color: Color(0xFF6EE7B7), fontSize: 10, fontWeight: FontWeight.w600)),
+                                          ),
+                                        if (it['is_chinese'] == true)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(color: const Color(0xFFF59E0B).withValues(alpha: 0.25), borderRadius: BorderRadius.circular(6)),
+                                            child: const Text('中文', style: TextStyle(color: Color(0xFFFCD34D), fontSize: 10, fontWeight: FontWeight.w600)),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                Text(
+                                  (it['title'] ?? 'GID $g').toString(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, height: 1.25),
+                                ),
+                                const SizedBox(height: 2),
+                                Text('$pages 页', style: TextStyle(color: Colors.white.withValues(alpha: 0.56), fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(CupertinoIcons.chevron_forward, size: 15, color: Colors.white.withValues(alpha: 0.45)),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+            }
+
+            return Container(
+              height: maxH,
+              decoration: BoxDecoration(
+                color: const Color(0xFF10131C),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.8),
+              ),
+              padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad + 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(999)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '全部选集 · ${_catalogItems.length} 本已缓存',
+                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        color: _autoNextEnabled ? const Color(0xFF10B981).withValues(alpha: 0.25) : Colors.white12,
+                        borderColor: _autoNextEnabled ? const Color(0xFF10B981) : Colors.white24,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _autoNextEnabled = !_autoNextEnabled);
+                          setModalState(() {});
+                        },
+                        child: Text(
+                          _autoNextEnabled ? '自动连播: 开' : '自动连播: 关',
+                          style: TextStyle(
+                            color: _autoNextEnabled ? const Color(0xFF6EE7B7) : Colors.white70,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () => Navigator.of(ctx).pop(),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(CupertinoIcons.xmark, size: 18, color: Colors.white70),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                        color: !onlyCurAuthor ? const Color(0xFF0A84FF) : Colors.white12,
+                        borderColor: Colors.transparent,
+                        onTap: () => setModalState(() => onlyCurAuthor = false),
+                        child: Text('跨作者全部', style: TextStyle(color: !onlyCurAuthor ? Colors.white : Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ),
+                      const SizedBox(width: 8),
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                        color: onlyCurAuthor ? const Color(0xFF0A84FF) : Colors.white12,
+                        borderColor: Colors.transparent,
+                        onTap: () => setModalState(() => onlyCurAuthor = true),
+                        child: Text('仅当前作者', style: TextStyle(color: onlyCurAuthor ? Colors.white : Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  CupertinoSearchTextField(
+                    controller: kwCtrl,
+                    placeholder: '搜索作者名或本子标题...',
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    placeholderStyle: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 13),
+                    backgroundColor: Colors.white.withValues(alpha: 0.08),
+                    onChanged: (String v) => setModalState(() => filterKw = v),
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: listChildren.isEmpty
+                        ? Center(child: Text('没有匹配的已缓存作品', style: TextStyle(color: Colors.white.withValues(alpha: 0.55))))
+                        : ListView(
+                            physics: const BouncingScrollPhysics(),
+                            children: listChildren,
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    kwCtrl.dispose();
   }
 
   BoxDecoration _hudDecoration(double radius) {
@@ -471,6 +829,23 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
                           ),
                         ),
                         const SizedBox(width: 6),
+                        if (_catalogItems.length > 1) ...[
+                          AppleGlassPill(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderColor: Colors.white.withValues(alpha: 0.22),
+                            padding: const EdgeInsets.symmetric(horizontal: 9.5, vertical: 6),
+                            onTap: _showReaderCatalogSheet,
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(CupertinoIcons.collections, size: 13, color: Colors.white),
+                                SizedBox(width: 4),
+                                Text('选集', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         if (_pages.isNotEmpty) ...[
                           AppleGlassCircleButton(
                             icon: CupertinoIcons.square_grid_3x2_fill,
@@ -702,17 +1077,35 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
                                   style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12),
                                 ),
                                 GestureDetector(
-                                  onTap: activeVal < _pages.length - 1 ? () => _jumpToPage(activeVal + 1) : null,
+                                  onTap: activeVal < _pages.length - 1
+                                      ? () => _jumpToPage(activeVal + 1)
+                                      : (_adjacentBook(1) != null ? () => _switchToGallery(_adjacentBook(1)!) : null),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                                     child: Icon(
                                       CupertinoIcons.chevron_right,
                                       size: 16,
-                                      color: activeVal < _pages.length - 1 ? Colors.white : Colors.white24,
+                                      color: (activeVal < _pages.length - 1 || _adjacentBook(1) != null)
+                                          ? Colors.white
+                                          : Colors.white24,
                                     ),
                                   ),
                                 ),
                                 const SizedBox(width: 2),
+                                if (_catalogItems.length > 1) ...[
+                                  GestureDetector(
+                                    onTap: _showReaderCatalogSheet,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Icon(CupertinoIcons.collections, size: 14.5, color: Colors.white),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
                                 GestureDetector(
                                   onTap: () => _enterManageMode(),
                                   child: Container(
@@ -930,6 +1323,9 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   }
 
   Widget _buildVerticalReader() {
+    final Map<String, dynamic>? nextBook = _adjacentBook(1);
+    final bool hasNext = nextBook != null;
+
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification n) {
         if (n is ScrollUpdateNotification &&
@@ -944,6 +1340,16 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
             }
           }
         }
+        // Pull further past bottom of last page -> auto-advance to next comic (including across authors)
+        if (_autoNextEnabled &&
+            hasNext &&
+            !_switchingBook &&
+            DateTime.now().isAfter(_ignoreAutoNextUntil) &&
+            n.metrics.maxScrollExtent > 120 &&
+            n.metrics.pixels > n.metrics.maxScrollExtent + 58) {
+          HapticFeedback.mediumImpact();
+          _switchToGallery(nextBook);
+        }
         return false;
       },
       child: ListView.builder(
@@ -951,8 +1357,49 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
         cacheExtent: 1200,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         padding: EdgeInsets.zero,
-        itemCount: _pages.length,
+        itemCount: _pages.length + (hasNext ? 1 : 0),
         itemBuilder: (BuildContext context, int i) {
+          if (hasNext && i == _pages.length) {
+            final String nextAuthor = (nextBook['author_name'] ?? '').toString();
+            final String nextTitle = (nextBook['title'] ?? '').toString();
+            final bool cross = (_currentAuthorId ?? '').isNotEmpty &&
+                (nextBook['author_id'] ?? '').toString().isNotEmpty &&
+                nextBook['author_id'] != _currentAuthorId;
+            return GestureDetector(
+              onTap: () => _switchToGallery(nextBook),
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(18, 28, 18, 64),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF141822),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF0A84FF).withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      cross ? '跨作者下一本 · $nextAuthor' : '下一本 · $nextAuthor',
+                      style: const TextStyle(color: Color(0xFF60A5FA), fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      nextTitle,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _autoNextEnabled ? '继续上拉或点击立即连播' : '点击进入下一本',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
           return RepaintBoundary(
             child: ExtendedImage.network(
               _pages[i].url,
@@ -982,24 +1429,43 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   }
 
   Widget _buildHorizontalReader() {
-    return ExtendedImageGesturePageView.builder(
-      controller: _pageCtrl,
-      itemCount: _pages.length,
-      onPageChanged: (int i) => _currentPageNotifier.value = i,
-      itemBuilder: (BuildContext context, int i) {
-        return ExtendedImage.network(
-          _pages[i].url,
-          cache: true,
-          fit: BoxFit.contain,
-          clearMemoryCacheWhenDispose: true,
-          mode: ExtendedImageMode.gesture,
-          initGestureConfigHandler: (_) => GestureConfig(
-            minScale: 1.0,
-            maxScale: 4.0,
-            inPageView: true,
-          ),
-        );
+    final Map<String, dynamic>? nextBook = _adjacentBook(1);
+    return NotificationListener<ScrollNotification>(
+      onNotification: (ScrollNotification n) {
+        if (_autoNextEnabled &&
+            nextBook != null &&
+            !_switchingBook &&
+            _pages.isNotEmpty &&
+            _currentPageNotifier.value >= _pages.length - 1 &&
+            DateTime.now().isAfter(_ignoreAutoNextUntil)) {
+          final bool overPulled = (n is OverscrollNotification && n.overscroll > 26) ||
+              (n.metrics.pixels > n.metrics.maxScrollExtent + 44);
+          if (overPulled) {
+            HapticFeedback.mediumImpact();
+            _switchToGallery(nextBook);
+          }
+        }
+        return false;
       },
+      child: ExtendedImageGesturePageView.builder(
+        controller: _pageCtrl,
+        itemCount: _pages.length,
+        onPageChanged: (int i) => _currentPageNotifier.value = i,
+        itemBuilder: (BuildContext context, int i) {
+          return ExtendedImage.network(
+            _pages[i].url,
+            cache: true,
+            fit: BoxFit.contain,
+            clearMemoryCacheWhenDispose: true,
+            mode: ExtendedImageMode.gesture,
+            initGestureConfigHandler: (_) => GestureConfig(
+              minScale: 1.0,
+              maxScale: 4.0,
+              inPageView: true,
+            ),
+          );
+        },
+      ),
     );
   }
 }

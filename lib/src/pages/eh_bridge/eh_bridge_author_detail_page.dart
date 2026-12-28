@@ -45,6 +45,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
   String _uncFilter = 'uncensored'; // uncensored | all | censored
   bool _onlyChinese = true;
   bool _showSearch = false;
+  bool _showOfficialTools = false;
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<String> _expandedCanonical = {};
   final Set<String> _expandedSeries = {};
@@ -202,12 +203,17 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
   }
 
   Future<void> _openReader(int gid, String title, {bool manageMode = false}) async {
+    final String aName = ((_author?['alias'] ?? '').toString().trim().isNotEmpty)
+        ? _author!['alias'].toString().trim()
+        : (_author?['name'] ?? widget.authorId).toString();
     final bool? modified = await Navigator.of(context).push<bool>(
       CupertinoPageRoute<bool>(
         settings: const RouteSettings(name: '/eh_bridge_reader'),
         builder: (_) => EhBridgeReaderPage(
           gid: gid,
           title: title,
+          authorId: widget.authorId,
+          authorName: aName,
           initialManageMode: manageMode,
         ),
       ),
@@ -379,59 +385,81 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
         ),
         AppleGlassSheetAction(
           icon: CupertinoIcons.sparkles,
-          title: 'AI 追更与缺失中文分析',
-          subtitle: '识别跨语种同名作，提示缺失汉化',
+          title: 'AI 一键追更（按中文/无修正偏好）',
+          subtitle: '同步最新目录、筛选符合偏好的新作并支持自动推 115',
           iconColor: const Color(0xFFAF52DE),
-          onTap: () => _runBusy('AI 正在分析全库作品与缺失汉化...', () async {
-            await ehBridgeRequest.runAuthorAiCheck(widget.authorId);
-            toast('AI 追更分析完成');
+          onTap: () => _runBusy('AI 正在按追更偏好同步并分析新作...', () async {
+            final Map<String, dynamic> r = await ehBridgeRequest.runAuthorAiCheck(widget.authorId);
+            final int pushed = int.tryParse('${r['pushed_count'] ?? 0}') ?? 0;
+            toast(pushed > 0 ? 'AI 追更完成：已自动推 $pushed 部到 115' : 'AI 追更分析完成');
             await _loadWorks(silent: true);
           }),
         ),
         AppleGlassSheetAction(
           icon: CupertinoIcons.wand_stars,
           title: 'AI 深度去重与系列划分',
-          subtitle: '合并同作异译并自动聚合「1+2」系列合集',
+          subtitle: '对比封面与内页图像哈希、合并同作异译并划分「1+2」系列',
           iconColor: const Color(0xFF8B5CF6),
-          onTap: () => _runBusy('AI 正在去重并整理 1+2 系列合集...', () async {
+          onTap: () => _runBusy('AI 正在对比图像哈希并整理 1+2 系列合集...', () async {
             final Map<String, dynamic> r = await ehBridgeRequest.runAuthorAiDedup(widget.authorId);
             toast((r['summary'] ?? 'AI 整理完成').toString());
             await _loadWorks(silent: true);
           }),
         ),
         AppleGlassSheetAction(
-          icon: CupertinoIcons.search_circle_fill,
-          title: '自动探测 DLsite 正版主页',
-          subtitle: '按社团名、画师名与代表作反查 RG 主页',
-          iconColor: const Color(0xFF10B981),
-          onTap: () => _runBusy('正在探测 DLsite 正版主页...', () async {
-            final Map<String, dynamic> r = await ehBridgeRequest.probeAuthorLinks(widget.authorId);
-            final int added = int.tryParse('${r['added_count'] ?? 0}') ?? 0;
-            toast(added > 0 ? '新发现 $added 个 DLsite 主页' : '未发现更多新主页，可手动绑定');
-            await _loadWorks(silent: true);
-          }),
+          icon: _showOfficialTools ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+          title: _showOfficialTools ? '隐藏官方主页与正版检索' : '显示官方主页与正版检索 (默认隐藏)',
+          subtitle: '包含 AI 一键检索、DLsite / FANZA 检索与绑定主页',
+          iconColor: const Color(0xFF64748B),
+          onTap: () => setState(() => _showOfficialTools = !_showOfficialTools),
         ),
-        AppleGlassSheetAction(
-          icon: CupertinoIcons.link_circle_fill,
-          title: '编辑 / 绑定官方主页',
-          subtitle: '手动添加 DLsite、FANZA、Pixiv、X 等',
-          iconColor: const Color(0xFF0EA5E9),
-          onTap: () async {
-            final List<Map<String, dynamic>> cur = ((_author?['custom_links'] as List?) ?? [])
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList();
-            final bool saved = await showEhBridgeLinksSheet(
-              context,
-              authorId: widget.authorId,
-              currentCustomLinks: cur,
-            );
-            if (saved && mounted) {
-              _loadWorks(silent: true);
-              ehBridgeSetting.reloadNonce.value++;
-            }
-          },
-        ),
+        if (_showOfficialTools) ...[
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.sparkles,
+            title: 'AI 一键检索正版与官方主页',
+            subtitle: '联合 DLsite 探测与 AI 推理补全 Pixiv / X / Fantia',
+            iconColor: const Color(0xFF10B981),
+            onTap: () => _runBusy('AI 正在检索作者官方主页与正版渠道...', () async {
+              final Map<String, dynamic> r = await ehBridgeRequest.aiSearchAuthorLinks(widget.authorId);
+              final int added = int.tryParse('${r['added_count'] ?? 0}') ?? 0;
+              toast('${r['summary'] ?? 'AI 检索完成'}（新增 $added 条）');
+              await _loadWorks(silent: true);
+            }),
+          ),
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.search_circle_fill,
+            title: '自动探测 DLsite 正版主页',
+            subtitle: '按社团名、画师名与代表作反查 RG 主页',
+            iconColor: const Color(0xFF10B981),
+            onTap: () => _runBusy('正在探测 DLsite 正版主页...', () async {
+              final Map<String, dynamic> r = await ehBridgeRequest.probeAuthorLinks(widget.authorId);
+              final int added = int.tryParse('${r['added_count'] ?? 0}') ?? 0;
+              toast(added > 0 ? '新发现 $added 个 DLsite 主页' : '未发现更多新主页，可手动绑定');
+              await _loadWorks(silent: true);
+            }),
+          ),
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.link_circle_fill,
+            title: '编辑 / 绑定官方主页',
+            subtitle: '手动添加 DLsite、FANZA、Pixiv、X 等',
+            iconColor: const Color(0xFF0EA5E9),
+            onTap: () async {
+              final List<Map<String, dynamic>> cur = ((_author?['custom_links'] as List?) ?? [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+              final bool saved = await showEhBridgeLinksSheet(
+                context,
+                authorId: widget.authorId,
+                currentCustomLinks: cur,
+              );
+              if (saved && mounted) {
+                _loadWorks(silent: true);
+                ehBridgeSetting.reloadNonce.value++;
+              }
+            },
+          ),
+        ],
         AppleGlassSheetAction(
           icon: CupertinoIcons.trash,
           title: '取消收藏此作者',
@@ -498,7 +526,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
             iconColor: CupertinoColors.systemRed,
             onTap: () => _openReader(gid, title, manageMode: true),
           ),
-        if (cleanCore.isNotEmpty)
+        if (_showOfficialTools && cleanCore.isNotEmpty)
           AppleGlassSheetAction(
             icon: CupertinoIcons.cart_fill,
             title: '在 DLsite 搜索本作正版',
@@ -507,7 +535,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
               'https://www.dlsite.com/maniax/fsr/=/keyword/${Uri.encodeComponent(cleanCore)}/',
             ),
           ),
-        if (cleanCore.isNotEmpty)
+        if (_showOfficialTools && cleanCore.isNotEmpty)
           AppleGlassSheetAction(
             icon: CupertinoIcons.bag_fill,
             title: '在 FANZA 搜索本作正版',
@@ -976,14 +1004,60 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                 ),
               ],
 
-              // Official Direct Websites & Storefront Quick-Search Capsule Strip
-              if (officialLinks.isNotEmpty || storeSearches.isNotEmpty) ...[
+              // Official Websites & Genuine Store Searches (hidden by default; expandable via subtle toggle)
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  AppleGlassPill(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                    onTap: () => setState(() => _showOfficialTools = !_showOfficialTools),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _showOfficialTools ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+                          size: 11.5,
+                          color: AppleGlass.secondaryText(context),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _showOfficialTools ? '收起官方主页与检索' : '官方与正版检索',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: AppleGlass.secondaryText(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (_showOfficialTools) ...[
                 const SizedBox(height: 10),
                 SizedBox(
                   height: 34,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: AppleGlassPill(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                          color: const Color(0xFF8B5CF6).withValues(alpha: dark ? 0.28 : 0.14),
+                          borderColor: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
+                          onTap: () => _runBusy('AI 正在检索作者官方主页与正版渠道...', () async {
+                            final Map<String, dynamic> r = await ehBridgeRequest.aiSearchAuthorLinks(widget.authorId);
+                            final int added = int.tryParse('${r['added_count'] ?? 0}') ?? 0;
+                            toast('${r['summary'] ?? 'AI 检索完成'}（新增 $added 条）');
+                            await _loadWorks(silent: true);
+                          }),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(CupertinoIcons.sparkles, size: 12.5, color: Color(0xFFA855F7)),
+                              SizedBox(width: 5),
+                              Text('AI 一键检索', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFC084FC))),
+                            ],
+                          ),
+                        ),
+                      ),
                       ...officialLinks.map((Map<String, dynamic> lk) {
                         final String plat = (lk['platform'] ?? lk['label'] ?? '').toString();
                         final bool isStore = (lk['cls'] ?? '') == 'plat-store';
@@ -1052,14 +1126,15 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
 
   Widget _buildAiReportPanel(BuildContext context, Map<String, dynamic> report) {
     final bool dark = AppleGlass.isDark(context);
-    final List<Map<String, dynamic>> recs = ((report['recommended_chinese_to_cache'] as List?) ?? [])
+    final List<Map<String, dynamic>> recs = ((report['recommend_cache'] ?? report['recommended_chinese_to_cache']) as List? ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
-    final List<Map<String, dynamic>> missing = ((report['missing_chinese_works'] as List?) ?? [])
+    final List<Map<String, dynamic>> missing = ((report['missing_chinese'] ?? report['missing_chinese_works']) as List? ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    final int autoPushed = int.tryParse('${report['pushed_count'] ?? 0}') ?? 0;
 
     return AppleGlassCard(
       borderRadius: 18,
@@ -1078,11 +1153,41 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppleGlass.primaryText(context)),
                 ),
               ),
+              if (autoPushed > 0) ...[
+                const SizedBox(width: 6),
+                _miniTag('已自推 $autoPushed部', const Color(0xFF10B981)),
+              ],
             ],
           ),
           if (recs.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('新中文待缓存 (${recs.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF10B981))),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('符合偏好待缓存 (${recs.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF10B981))),
+                ),
+                AppleGlassPill(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  color: const Color(0xFF8B5CF6),
+                  borderColor: Colors.transparent,
+                  onTap: () => _runBusy('正在将 ${recs.length} 部 AI 推荐新作推入 115...', () async {
+                    int ok = 0;
+                    for (final Map<String, dynamic> r in recs) {
+                      final int g = int.tryParse('${r['gid']}') ?? 0;
+                      if (g > 0) {
+                        try {
+                          await ehBridgeRequest.pushGalleryTo115(g);
+                          ok++;
+                        } catch (_) {}
+                      }
+                    }
+                    toast('⚡ 已推入 $ok / ${recs.length} 部推荐新作到 115');
+                    await _loadWorks(silent: true);
+                  }),
+                  child: const Text('一键推全部', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+              ],
+            ),
             const SizedBox(height: 6),
             ...recs.take(5).map((r) {
               final int gid = int.tryParse('${r['gid']}') ?? 0;
@@ -1092,7 +1197,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        (r['title'] ?? 'GID $gid').toString(),
+                        (r['work_title'] ?? r['title'] ?? 'GID $gid').toString(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.5, color: AppleGlass.primaryText(context)),
