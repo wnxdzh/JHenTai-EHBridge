@@ -34,6 +34,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
   Map<String, dynamic>? _officialInfo;
   List<Map<String, dynamic>> _works = [];
   List<Map<String, dynamic>> _canonicalWorks = [];
+  List<Map<String, dynamic>> _seriesWorks = [];
 
   bool _loading = true;
   bool _busyAction = false;
@@ -46,6 +47,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
   bool _showSearch = false;
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<String> _expandedCanonical = {};
+  final Set<String> _expandedSeries = {};
 
   Timer? _pollTimer;
 
@@ -91,6 +93,10 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+      final List<Map<String, dynamic>> series = ((data['series_works'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
 
       if (!mounted) return;
       setState(() {
@@ -98,6 +104,25 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
         _officialInfo = official;
         _works = items;
         _canonicalWorks = canonical;
+        _seriesWorks = series.isNotEmpty
+            ? series
+            : canonical
+                .map((w) => {
+                      'series_key': w['work_key'] ?? w['canonical_title'] ?? '',
+                      'series_title': w['canonical_title'] ?? '',
+                      'is_series': false,
+                      'part_count': 1,
+                      'series_badge': '',
+                      'effective_uncensored': w['effective_uncensored'],
+                      'has_chinese': w['has_chinese'],
+                      'has_cached': w['has_cached'],
+                      'has_downloading': w['has_downloading'],
+                      'recommended_uncached_gids': const [],
+                      'parts': [
+                        {'part_label': '', 'work': w}
+                      ],
+                    })
+                .toList();
         _loading = false;
         if (initial) {
           final bool hasCached = items.any((w) => (w['cache_state'] ?? 'uncached') != 'uncached');
@@ -365,12 +390,12 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
         ),
         AppleGlassSheetAction(
           icon: CupertinoIcons.wand_stars,
-          title: 'AI 深度去重整理',
-          subtitle: '合并异译/不同版本画廊',
+          title: 'AI 深度去重与系列划分',
+          subtitle: '合并同作异译并自动聚合「1+2」系列合集',
           iconColor: const Color(0xFF8B5CF6),
-          onTap: () => _runBusy('AI 正在合并同名异译画廊...', () async {
+          onTap: () => _runBusy('AI 正在去重并整理 1+2 系列合集...', () async {
             final Map<String, dynamic> r = await ehBridgeRequest.runAuthorAiDedup(widget.authorId);
-            toast((r['summary'] ?? 'AI 深度去重完成').toString());
+            toast((r['summary'] ?? 'AI 整理完成').toString());
             await _loadWorks(silent: true);
           }),
         ),
@@ -622,7 +647,12 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
                     sliver: SliverToBoxAdapter(
-                      child: _buildTabsAndFilters(context, cachedCount, uncachedCount, _canonicalWorks.length),
+                      child: _buildTabsAndFilters(
+                        context,
+                        cachedCount,
+                        uncachedCount,
+                        _seriesWorks.isNotEmpty ? _seriesWorks.length : _canonicalWorks.length,
+                      ),
                     ),
                   ),
 
@@ -1211,30 +1241,35 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     final String q = _searchCtrl.text.trim().toLowerCase();
 
     if (_tab == 'works') {
-      List<Map<String, dynamic>> list = List.of(_canonicalWorks);
+      List<Map<String, dynamic>> list = List.of(_seriesWorks);
       if (_onlyChinese) {
-        list = list.where((w) => w['has_chinese'] == true).toList();
+        list = list.where((s) => s['has_chinese'] == true).toList();
       }
       final int beforeUnc = list.length;
       if (_uncFilter == 'uncensored') {
-        list = list.where((w) => w['effective_uncensored'] == true).toList();
+        list = list.where((s) => s['effective_uncensored'] == true).toList();
       } else if (_uncFilter == 'censored') {
-        list = list.where((w) => w['effective_uncensored'] != true).toList();
+        list = list.where((s) => s['effective_uncensored'] != true).toList();
       }
       if (q.isNotEmpty) {
-        list = list.where((w) {
-          final String hay = '${w['canonical_title'] ?? ''} ${w['best_variant'] ?? ''}'.toLowerCase();
+        list = list.where((s) {
+          final String hay = '${s['series_title'] ?? ''} ${s['parts'] ?? ''}'.toLowerCase();
           return hay.contains(q);
         }).toList();
       }
 
       final List<int> pushableGids = [];
-      for (final Map<String, dynamic> w in list) {
-        if (w['has_cached'] != true && w['has_downloading'] != true && w['recommended_cache_variant'] is Map) {
-          final Map rec = w['recommended_cache_variant'] as Map;
-          if ((rec['torrent_hash'] ?? '').toString().isNotEmpty) {
-            final int gid = int.tryParse('${rec['gid']}') ?? 0;
-            if (gid > 0) pushableGids.add(gid);
+      for (final Map<String, dynamic> s in list) {
+        final List parts = (s['parts'] as List?) ?? [];
+        for (final dynamic pt in parts) {
+          if (pt is! Map || pt['work'] is! Map) continue;
+          final Map w = pt['work'] as Map;
+          if (w['has_cached'] != true && w['has_downloading'] != true && w['recommended_cache_variant'] is Map) {
+            final Map rec = w['recommended_cache_variant'] as Map;
+            if ((rec['torrent_hash'] ?? '').toString().isNotEmpty) {
+              final int gid = int.tryParse('${rec['gid']}') ?? 0;
+              if (gid > 0) pushableGids.add(gid);
+            }
           }
         }
       }
@@ -1292,7 +1327,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
             sliver: SliverList.separated(
               itemCount: list.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (BuildContext ctx, int i) => _buildCanonicalWorkCard(ctx, list[i]),
+              itemBuilder: (BuildContext ctx, int i) => _buildSeriesOrWorkCard(ctx, list[i]),
             ),
           ),
       ];
@@ -1760,6 +1795,265 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                           size: 15,
                           color: CupertinoColors.systemRed.withValues(alpha: 0.85),
                         ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSeriesOrWorkCard(BuildContext context, Map<String, dynamic> swork) {
+    final List<Map<String, dynamic>> parts = ((swork['parts'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (swork['is_series'] != true || parts.length <= 1) {
+      if (parts.isNotEmpty && parts.first['work'] is Map) {
+        return _buildCanonicalWorkCard(context, Map<String, dynamic>.from(parts.first['work'] as Map));
+      }
+      return const SizedBox.shrink();
+    }
+
+    final String skey = (swork['series_key'] ?? swork['series_title'] ?? '').toString();
+    final String title = (swork['series_title'] ?? '').toString();
+    final String badge = (swork['series_badge'] ?? '').toString();
+    final int partCount = int.tryParse('${swork['part_count'] ?? parts.length}') ?? parts.length;
+    final int cachedParts = int.tryParse('${swork['cached_parts_count'] ?? 0}') ?? 0;
+    final int coverGid = int.tryParse('${swork['best_cover_gid'] ?? 0}') ?? 0;
+    final List<int> missingGids = ((swork['recommended_uncached_gids'] as List?) ?? [])
+        .map((e) => int.tryParse('$e') ?? 0)
+        .where((x) => x > 0)
+        .toList();
+    final List<int> allSeriesGids = [];
+    for (final pt in parts) {
+      final Map w = (pt['work'] as Map?) ?? {};
+      for (final dynamic v in (w['variants'] as List?) ?? []) {
+        if (v is Map) {
+          final int g = int.tryParse('${v['gid']}') ?? 0;
+          if (g > 0) allSeriesGids.add(g);
+        }
+      }
+    }
+    final bool expanded = _expandedSeries.contains(skey);
+    final bool dark = AppleGlass.isDark(context);
+
+    return AppleGlassCard(
+      borderRadius: 20,
+      tintColor: const Color(0xFF7C3AED).withValues(alpha: dark ? 0.14 : 0.05),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: ExtendedImage.network(
+                  ehBridgeRequest.coverUrl(coverGid),
+                  width: 82,
+                  height: 114,
+                  cache: true,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        _miniTag('系列 $badge', const Color(0xFF8B5CF6)),
+                        _miniTag(
+                          cachedParts == partCount ? '全系列已缓 $cachedParts/$partCount' : '已缓 $cachedParts/$partCount部',
+                          cachedParts == partCount ? const Color(0xFF10B981) : const Color(0xFF0A84FF),
+                        ),
+                        if (swork['has_chinese'] == true) _miniTag('中文', const Color(0xFFF59E0B)),
+                        if (swork['effective_uncensored'] == true) _miniTag('无修正', const Color(0xFF10B981)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.25,
+                        height: 1.25,
+                        color: AppleGlass.primaryText(context),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '共 $partCount 部连载分话${swork['grouping_basis'] == 'ai-series' ? ' · AI系列识别' : ''}',
+                      style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: parts.map((pt) {
+                        final Map<String, dynamic> w = Map<String, dynamic>.from((pt['work'] as Map?) ?? {});
+                        final String lbl = (pt['part_label'] ?? '#').toString();
+                        final Map? cachedV = w['cached_variant'] as Map?;
+                        final Map? recV = (w['recommended_cache_variant'] ?? w['best_variant']) as Map?;
+                        final bool isCached = cachedV != null && (cachedV['local_path'] ?? '').toString().isNotEmpty;
+                        final bool isDl = w['has_downloading'] == true;
+                        final int recGid = int.tryParse('${recV?['gid'] ?? 0}') ?? 0;
+                        final int cGid = int.tryParse('${cachedV?['gid'] ?? 0}') ?? 0;
+                        final int pages = int.tryParse('${(cachedV ?? recV)?['filecount'] ?? 0}') ?? 0;
+
+                        if (isCached) {
+                          return AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            color: const Color(0xFF10B981).withValues(alpha: dark ? 0.25 : 0.14),
+                            borderColor: const Color(0xFF10B981).withValues(alpha: 0.45),
+                            onTap: () => _openReader(cGid, (w['canonical_title'] ?? title).toString()),
+                            child: Text(
+                              '📖 $lbl · ${pages}p',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: dark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+                              ),
+                            ),
+                          );
+                        }
+                        if (isDl) {
+                          return _miniTag('☁️ $lbl 缓存中', const Color(0xFF0A84FF));
+                        }
+                        if (recGid > 0 && (recV?['torrent_hash'] ?? '').toString().isNotEmpty) {
+                          return AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            color: AppleGlass.accent(context).withValues(alpha: dark ? 0.24 : 0.12),
+                            borderColor: AppleGlass.accent(context).withValues(alpha: 0.4),
+                            onTap: () => _cache115(recGid),
+                            child: Text(
+                              '☁️ $lbl · ${pages}p',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppleGlass.accent(context)),
+                            ),
+                          );
+                        }
+                        return _miniTag('$lbl 无种子', const Color(0xFF64748B));
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (missingGids.isNotEmpty)
+                AppleGlassPill(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  color: AppleGlass.accent(context),
+                  borderColor: Colors.transparent,
+                  onTap: () => _batchCache115(missingGids),
+                  child: Text(
+                    '⚡ 补齐缺失 ${missingGids.length} 部',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white),
+                  ),
+                ),
+              const Spacer(),
+              AppleGlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                onTap: () => setState(() {
+                  if (expanded) {
+                    _expandedSeries.remove(skey);
+                  } else {
+                    _expandedSeries.add(skey);
+                  }
+                }),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(expanded ? '收起分话' : '详情 $partCount 部', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppleGlass.secondaryText(context))),
+                    Icon(expanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 12, color: AppleGlass.secondaryText(context)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              AppleGlassCircleButton(
+                icon: CupertinoIcons.trash,
+                size: 30,
+                iconSize: 14.5,
+                iconColor: CupertinoColors.systemRed,
+                onTap: () => _confirmDeleteWholeWork(allSeriesGids, title),
+              ),
+            ],
+          ),
+          if (expanded) ...[
+            const SizedBox(height: 10),
+            Divider(height: 0.5, color: AppleGlass.borderSubtle(context)),
+            const SizedBox(height: 8),
+            ...parts.map((pt) {
+              final Map<String, dynamic> w = Map<String, dynamic>.from((pt['work'] as Map?) ?? {});
+              final String lbl = (pt['part_label'] ?? '#').toString();
+              final Map? cachedV = w['cached_variant'] as Map?;
+              final Map recV = Map<String, dynamic>.from(((w['recommended_cache_variant'] ?? w['best_variant']) as Map?) ?? {});
+              final int cGid = int.tryParse('${cachedV?['gid'] ?? 0}') ?? 0;
+              final int rGid = int.tryParse('${recV['gid'] ?? 0}') ?? 0;
+              final bool isCached = cachedV != null && (cachedV['local_path'] ?? '').toString().isNotEmpty;
+              final List<int> wGids = ((w['variants'] as List?) ?? [])
+                  .whereType<Map>()
+                  .map((v) => int.tryParse('${v['gid']}') ?? 0)
+                  .where((x) => x > 0)
+                  .toList();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    _miniTag('第$lbl部', const Color(0xFF8B5CF6)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (w['canonical_title'] ?? '').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                          ),
+                          Text(
+                            '${(cachedV ?? recV)['filecount'] ?? 0}页 · ${(cachedV ?? recV)['torrent_size'] ?? '无种子'} · ${(w['variants'] as List? ?? []).length}版本',
+                            style: TextStyle(fontSize: 10.5, color: AppleGlass.secondaryText(context)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (isCached)
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                        onTap: () => _openReader(cGid, (w['canonical_title'] ?? title).toString()),
+                        child: const Text('阅读', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF10B981))),
+                      )
+                    else if ((recV['torrent_hash'] ?? '').toString().isNotEmpty)
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        onTap: () => _cache115(rGid),
+                        child: Text('推 115', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppleGlass.accent(context))),
+                      ),
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      onTap: () => _confirmDeleteWholeWork(wGids, (w['canonical_title'] ?? title).toString()),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(CupertinoIcons.trash, size: 14, color: CupertinoColors.systemRed.withValues(alpha: 0.85)),
                       ),
                     ),
                   ],
