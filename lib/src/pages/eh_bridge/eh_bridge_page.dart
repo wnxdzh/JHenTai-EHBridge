@@ -1,11 +1,22 @@
-/// Built-in EH-Bridge tab page with WebView & one-field LAN server configuration
+/// 100% Native Apple Liquid Glass Author Cover Wall for EH-Bridge (Zero WebView!)
+/// - Removed redundant "解析链接" bar (authors are pushed directly from gallery details)
+/// - Secondary management tools (Add Author, Scan 115, Scan Local Library, Settings, Server)
+///   tucked cleanly into the top-right frosted `···` menu by default
 /// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:extended_image/extended_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/network/eh_bridge_request.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_author_detail_page.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_sheets.dart';
 import 'package:jhentai/src/setting/eh_bridge_setting.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
 
 class EhBridgePage extends StatefulWidget {
   const EhBridgePage({super.key});
@@ -15,35 +26,47 @@ class EhBridgePage extends StatefulWidget {
 }
 
 class _EhBridgePageState extends State<EhBridgePage> {
-  WebViewController? _controller;
   Worker? _reloadWorker;
+  Timer? _pollTimer;
 
-  int _progress = 0;
-  bool _canGoBack = false;
-  bool _hasError = false;
-  String _errorMessage = '';
+  List<Map<String, dynamic>> _authors = [];
+  bool _loading = false;
+  bool _busyTool = false;
+  String? _busyMessage;
+  String? _error;
 
-  final TextEditingController _urlCtrl = TextEditingController();
-  bool _testing = false;
+  final TextEditingController _welcomeUrlCtrl = TextEditingController();
+  bool _connectingWelcome = false;
 
   @override
   void initState() {
     super.initState();
-    _urlCtrl.text = ehBridgeSetting.serverUrl.value;
-
+    _welcomeUrlCtrl.text = ehBridgeSetting.serverUrl.value;
     if (ehBridgeSetting.isConfigured) {
-      _initOrReloadWebView();
+      _loadAuthors();
     }
 
     _reloadWorker = ever<int>(ehBridgeSetting.reloadNonce, (_) {
       if (!mounted) return;
-      _urlCtrl.text = ehBridgeSetting.serverUrl.value;
+      _welcomeUrlCtrl.text = ehBridgeSetting.serverUrl.value;
       if (ehBridgeSetting.isConfigured) {
-        _initOrReloadWebView();
+        _loadAuthors(silent: _authors.isNotEmpty);
       } else {
         setState(() {
-          _controller = null;
+          _authors = [];
+          _error = null;
         });
+      }
+    });
+
+    _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (!mounted || !ehBridgeSetting.isConfigured || _busyTool) return;
+      final bool hasActive = _authors.any((a) {
+        final Map stats = (a['stats'] as Map?) ?? {};
+        return (int.tryParse('${stats['downloading'] ?? 0}') ?? 0) > 0;
+      });
+      if (hasActive) {
+        _loadAuthors(silent: true);
       }
     });
   }
@@ -51,408 +74,682 @@ class _EhBridgePageState extends State<EhBridgePage> {
   @override
   void dispose() {
     _reloadWorker?.dispose();
-    _urlCtrl.dispose();
+    _pollTimer?.cancel();
+    _welcomeUrlCtrl.dispose();
     super.dispose();
   }
 
-  void _initOrReloadWebView() {
-    final String targetUrl = ehBridgeSetting.webUiUrl;
-    if (targetUrl.isEmpty) return;
-
-    if (_controller == null) {
-      final WebViewController ctrl = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setBackgroundColor(const Color(0xFF0C0F14))
-        ..setNavigationDelegate(
-          NavigationDelegate(
-            onProgress: (int progress) {
-              if (mounted) {
-                setState(() => _progress = progress);
-              }
-            },
-            onPageStarted: (_) {
-              if (mounted) {
-                setState(() {
-                  _hasError = false;
-                  _errorMessage = '';
-                });
-              }
-            },
-            onPageFinished: (_) async {
-              final bool back = await _controller?.canGoBack() ?? false;
-              if (mounted) {
-                setState(() {
-                  _progress = 100;
-                  _canGoBack = back;
-                });
-              }
-            },
-            onWebResourceError: (WebResourceError error) {
-              if (error.isForMainFrame == true && mounted) {
-                setState(() {
-                  _hasError = true;
-                  _errorMessage = error.description;
-                });
-              }
-            },
-          ),
-        );
-      _controller = ctrl;
+  Future<void> _loadAuthors({bool silent = false}) async {
+    if (!ehBridgeSetting.isConfigured) return;
+    if (!silent && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
     }
-
-    setState(() {
-      _hasError = false;
-      _progress = 10;
-    });
-    _controller!.loadRequest(Uri.parse(targetUrl));
-  }
-
-  Future<void> _saveAndConnect({required String url}) async {
-    final String cleanUrl = url.trim();
-    if (cleanUrl.isEmpty) {
-      toast('请填写 EH-Bridge 地址');
-      return;
-    }
-    setState(() => _testing = true);
     try {
-      await ehBridgeRequest.checkHealth(baseUrl: cleanUrl);
-      await ehBridgeSetting.saveConfig(url: cleanUrl);
-      toast('已成功连接 EH-Bridge');
-    } catch (e) {
-      toast(e.toString(), isShort: false);
-    } finally {
+      final List<Map<String, dynamic>> items = await ehBridgeRequest.fetchAuthors();
       if (mounted) {
-        setState(() => _testing = false);
+        setState(() {
+          _authors = items;
+          _loading = false;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
       }
     }
   }
 
-  Future<void> _openConfigSheet() async {
-    final TextEditingController modalUrlCtrl = TextEditingController(text: ehBridgeSetting.serverUrl.value);
-    bool saving = false;
-    String? statusText;
-    bool statusOk = false;
+  Future<void> _connectFromWelcome() async {
+    final String url = _welcomeUrlCtrl.text.trim();
+    if (url.isEmpty) {
+      toast('请填写 EH-Bridge 局域网地址');
+      return;
+    }
+    setState(() => _connectingWelcome = true);
+    try {
+      await ehBridgeRequest.checkHealth(baseUrl: url);
+      await ehBridgeSetting.saveConfig(url: url);
+      HapticFeedback.lightImpact();
+      toast('已连接漫画库');
+    } catch (e) {
+      toast(e.toString(), isShort: false);
+    } finally {
+      if (mounted) setState(() => _connectingWelcome = false);
+    }
+  }
 
-    await showModalBottomSheet<void>(
+  Future<void> _runTool(String tip, Future<void> Function() task) async {
+    setState(() {
+      _busyTool = true;
+      _busyMessage = tip;
+    });
+    try {
+      await task();
+    } catch (e) {
+      toast(e.toString(), isShort: false);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyTool = false;
+          _busyMessage = null;
+        });
+      }
+    }
+  }
+
+  void _openMoreToolsMenu() {
+    showAppleGlassActionSheet(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (BuildContext ctx) {
-        return StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 16,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 38,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Theme.of(ctx).dividerColor,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Theme.of(ctx).colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(Icons.auto_stories, color: Theme.of(ctx).colorScheme.onPrimaryContainer, size: 20),
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'EH-Bridge 地址设置',
-                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: modalUrlCtrl,
-                    keyboardType: TextInputType.url,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'EH-Bridge 局域网地址',
-                      hintText: '例如 192.168.1.100:8787',
-                      prefixIcon: const Icon(Icons.dns_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onSubmitted: (_) async {
-                      if (saving) return;
-                      await ehBridgeSetting.saveConfig(url: modalUrlCtrl.text);
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    },
-                  ),
-                  if (statusText != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      statusText!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: statusOk ? Colors.green : Theme.of(ctx).colorScheme.error,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          icon: const Icon(Icons.save_outlined, size: 18),
-                          label: const Text('直接保存'),
-                          onPressed: saving
-                              ? null
-                              : () async {
-                                  await ehBridgeSetting.saveConfig(url: modalUrlCtrl.text);
-                                  if (ctx.mounted) Navigator.of(ctx).pop();
-                                },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: FilledButton.icon(
-                          icon: saving
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : const Icon(Icons.check_circle_outline, size: 18),
-                          label: Text(saving ? '正在连接...' : '连接并保存'),
-                          onPressed: saving
-                              ? null
-                              : () async {
-                                  setSheetState(() {
-                                    saving = true;
-                                    statusText = null;
-                                  });
-                                  try {
-                                    await ehBridgeRequest.checkHealth(baseUrl: modalUrlCtrl.text);
-                                    await ehBridgeSetting.saveConfig(url: modalUrlCtrl.text);
-                                    setSheetState(() {
-                                      statusOk = true;
-                                      statusText = '连接成功！';
-                                    });
-                                    if (ctx.mounted) Navigator.of(ctx).pop();
-                                  } catch (e) {
-                                    setSheetState(() {
-                                      statusOk = false;
-                                      statusText = e.toString();
-                                    });
-                                  } finally {
-                                    setSheetState(() => saving = false);
-                                  }
-                                },
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
+      title: '漫画库管理',
+      subtitle: ehBridgeSetting.normalizedServerUrl,
+      actions: [
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.person_badge_plus_fill,
+          title: '手动添加作者 / 社团',
+          subtitle: '输入 E 站英文标签直接收藏并同步',
+          iconColor: const Color(0xFF007AFF),
+          onTap: () async {
+            final bool ok = await showEhBridgeAddAuthorSheet(context);
+            if (ok && mounted) _loadAuthors(silent: true);
           },
-        );
-      },
-    );
-
-    modalUrlCtrl.dispose();
-  }
-
-  Widget _buildWelcomeSetup(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: cs.outlineVariant),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [cs.primary, cs.tertiary],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Icon(Icons.auto_stories, color: Colors.white, size: 32),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    '连接你的 EH-Bridge 漫画库',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '只需填写一次局域网 NAS 上的 EH-Bridge 地址（无需密码或 Token），即可直接进入作者漫画库并在画廊页一键推送作者。',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant, height: 1.45),
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: _urlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: InputDecoration(
-                      labelText: 'EH-Bridge 地址',
-                      hintText: '例如 192.168.1.100:8787',
-                      prefixIcon: const Icon(Icons.dns_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onSubmitted: (_) {
-                      if (!_testing) {
-                        _saveAndConnect(url: _urlCtrl.text);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: FilledButton.icon(
-                      icon: _testing
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.rocket_launch_outlined),
-                      label: Text(_testing ? '正在连接...' : '直接进入 EH-Bridge'),
-                      onPressed: _testing ? null : () => _saveAndConnect(url: _urlCtrl.text),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildErrorOverlay(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off_rounded, size: 54, color: cs.onSurfaceVariant),
-            const SizedBox(height: 12),
-            const Text('暂时无法连接到 EH-Bridge', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            Text(
-              '${ehBridgeSetting.normalizedServerUrl}\n${_errorMessage.isNotEmpty ? _errorMessage : "请确认手机与 NAS 在同一局域网"}',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              children: [
-                FilledButton.icon(
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('重试连接'),
-                  onPressed: _initOrReloadWebView,
-                ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.tune, size: 18),
-                  label: const Text('修改地址'),
-                  onPressed: _openConfigSheet,
-                ),
-              ],
-            ),
-          ],
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.archivebox_fill,
+          title: '扫描 115 暂存并归档',
+          subtitle: '刷新挂载并将新增压缩包解压移入漫画库',
+          iconColor: const Color(0xFF10B981),
+          onTap: () => _runTool('正在刷新 115 挂载并归档新增漫画...', () async {
+            final Map<String, dynamic> r = await ehBridgeRequest.scanCacheDir();
+            toast((r['message'] ?? '扫描归档完成').toString(), isShort: false);
+            await _loadAuthors(silent: true);
+          }),
         ),
-      ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.folder_fill_badge_plus,
+          title: '关联本地已有漫画',
+          subtitle: '反向扫描本地目录并标记为已缓存',
+          iconColor: const Color(0xFF8B5CF6),
+          onTap: () => _runTool('正在扫描本地漫画目录...', () async {
+            final Map<String, dynamic> r = await ehBridgeRequest.scanLibraryDir();
+            toast((r['message'] ?? '目录关联完成').toString(), isShort: false);
+            await _loadAuthors(silent: true);
+          }),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.slider_horizontal_3,
+          title: '漫画库与 AI 设置',
+          subtitle: '路径配置、115 Cookie、本地 / 云端 AI 追更',
+          iconColor: const Color(0xFFF59E0B),
+          onTap: () => showEhBridgeSettingsSheet(context),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.globe,
+          title: '修改 NAS 服务器地址',
+          subtitle: ehBridgeSetting.normalizedServerUrl,
+          iconColor: const Color(0xFF64748B),
+          onTap: () async {
+            final bool ok = await showEhBridgeServerConfigSheet(context);
+            if (ok && mounted) _loadAuthors();
+          },
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final double topPad = MediaQuery.paddingOf(context).top;
+    final double bottomPad = MediaQuery.paddingOf(context).bottom;
+
     return Obx(() {
       final bool configured = ehBridgeSetting.isConfigured;
+
       return Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBodyBehindAppBar: true,
         appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
           centerTitle: false,
-          titleSpacing: 16,
+          titleSpacing: 18,
+          flexibleSpace: const AppleGlassBarBackground(),
           title: Row(
             children: [
-              const Text('EH-Bridge', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+              Text(
+                '漫画库',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.6,
+                  color: AppleGlass.primaryText(context),
+                ),
+              ),
               if (configured) ...[
                 const SizedBox(width: 8),
                 Container(
-                  width: 8,
-                  height: 8,
+                  width: 7.5,
+                  height: 7.5,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: _hasError ? Colors.redAccent : Colors.greenAccent,
+                    color: _error != null ? CupertinoColors.systemRed : const Color(0xFF34C759),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (_error != null ? CupertinoColors.systemRed : const Color(0xFF34C759))
+                            .withValues(alpha: 0.45),
+                        blurRadius: 6,
+                      ),
+                    ],
                   ),
                 ),
+                if (_authors.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${_authors.length} 位作者',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: AppleGlass.secondaryText(context),
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
           actions: [
-            if (configured && _canGoBack)
-              IconButton(
-                tooltip: '返回上一页',
-                icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                onPressed: () async {
-                  if (await _controller?.canGoBack() ?? false) {
-                    await _controller?.goBack();
-                  }
-                },
+            if (configured) ...[
+              AppleGlassCircleButton(
+                icon: CupertinoIcons.refresh,
+                tooltip: '刷新',
+                size: 34,
+                iconSize: 16.5,
+                onTap: () => _loadAuthors(),
               ),
-            if (configured)
-              IconButton(
-                tooltip: '刷新页面',
-                icon: const Icon(Icons.refresh_rounded, size: 22),
-                onPressed: _initOrReloadWebView,
+              const SizedBox(width: 8),
+              AppleGlassCircleButton(
+                icon: CupertinoIcons.ellipsis,
+                tooltip: '管理与设置',
+                size: 34,
+                iconSize: 17,
+                onTap: _openMoreToolsMenu,
               ),
-            IconButton(
-              tooltip: '修改地址',
-              icon: const Icon(Icons.tune_rounded, size: 21),
-              onPressed: _openConfigSheet,
-            ),
+              const SizedBox(width: 14),
+            ],
           ],
-          bottom: configured && _progress > 0 && _progress < 100
-              ? PreferredSize(
-                  preferredSize: const Size.fromHeight(2.5),
-                  child: LinearProgressIndicator(value: _progress / 100.0, minHeight: 2.5),
-                )
-              : null,
         ),
-        body: !configured
-            ? _buildWelcomeSetup(context)
-            : _hasError
-                ? _buildErrorOverlay(context)
-                : (_controller == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : WebViewWidget(controller: _controller!)),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!configured)
+              _buildWelcomeSetup(context)
+            else if (_loading && _authors.isEmpty)
+              const Center(child: CupertinoActivityIndicator(radius: 14))
+            else if (_error != null && _authors.isEmpty)
+              _buildErrorState(context)
+            else
+              _buildAuthorWall(context, topPad, bottomPad),
+
+            if (_busyTool && _busyMessage != null)
+              Positioned(
+                top: topPad + kToolbarHeight + 10,
+                left: 24,
+                right: 24,
+                child: Center(
+                  child: AppleGlassSurface(
+                    borderRadius: 999,
+                    blur: 24,
+                    elevated: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CupertinoActivityIndicator(radius: 8),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            _busyMessage!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       );
     });
+  }
+
+  Widget _buildAuthorWall(BuildContext context, double topPad, double bottomPad) {
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      slivers: [
+        SliverToBoxAdapter(child: SizedBox(height: topPad + kToolbarHeight + 10)),
+        CupertinoSliverRefreshControl(onRefresh: () => _loadAuthors(silent: true)),
+        if (_authors.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: AppleGlassCard(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: AppleGlass.accent(context).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Icon(CupertinoIcons.book_fill, size: 28, color: AppleGlass.accent(context)),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '还没有收藏的作者',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppleGlass.primaryText(context)),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '在任意画廊详情页点击「推送」即可一键收藏作者；或点击右上角 ··· 手动添加。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, height: 1.45, color: AppleGlass.secondaryText(context)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: 0.67,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (BuildContext ctx, int idx) => _buildAuthorPosterCard(ctx, _authors[idx]),
+                childCount: _authors.length,
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: bottomPad + 24)),
+      ],
+    );
+  }
+
+  Widget _buildAuthorPosterCard(BuildContext context, Map<String, dynamic> author) {
+    final String id = (author['id'] ?? '').toString();
+    final String ns = (author['ns'] ?? 'artist').toString();
+    final String alias = (author['alias'] ?? '').toString().trim();
+    final String name = (author['name'] ?? '').toString();
+    final String display = alias.isNotEmpty ? alias : name;
+    final String circle = (author['primary_circle'] ?? '').toString().trim();
+    final int coverGid = int.tryParse('${author['cover_gid'] ?? 0}') ?? 0;
+    final int officialCnt = int.tryParse('${author['official_link_count'] ?? 0}') ?? 0;
+    final Map stats = (author['stats'] as Map?) ?? {};
+    final int cached = int.tryParse('${stats['cached'] ?? 0}') ?? 0;
+    final int downloading = int.tryParse('${stats['downloading'] ?? 0}') ?? 0;
+    final int uncachedZh = int.tryParse('${stats['uncached_zh'] ?? 0}') ?? 0;
+    final String nsLabel = ns == 'group' ? '社团' : (ns == 'cosplayer' ? 'Coser' : '画师');
+
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        Navigator.of(context).push(
+          CupertinoPageRoute<void>(
+            builder: (_) => EhBridgeAuthorDetailPage(authorId: id, initialAuthor: author),
+          ),
+        ).then((_) {
+          if (mounted) _loadAuthors(silent: true);
+        });
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: AppleGlass.softShadow(context, elevated: true),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Cover poster
+              Hero(
+                tag: 'eh_author_$id',
+                child: coverGid > 0
+                    ? ExtendedImage.network(
+                        ehBridgeRequest.coverUrl(coverGid),
+                        cache: true,
+                        fit: BoxFit.cover,
+                      )
+                    : Container(
+                        color: AppleGlass.surfaceSecondary(context),
+                        child: Icon(CupertinoIcons.book_fill, size: 38, color: AppleGlass.secondaryText(context)),
+                      ),
+              ),
+
+              // Smooth cinematic bottom scrim
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.08),
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.56),
+                        Colors.black.withValues(alpha: 0.88),
+                      ],
+                      stops: const [0.0, 0.42, 0.72, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+
+              // Top-left frosted role badge
+              Positioned(
+                top: 10,
+                left: 10,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.36),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.6),
+                      ),
+                      child: Text(
+                        nsLabel,
+                        style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Top-right downloading indicator if active
+              if (downloading > 0)
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A84FF).withValues(alpha: 0.88),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '下载 $downloading',
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+
+              // Bottom typography & sleek glass chips
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 12,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      display,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.35,
+                        shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
+                      ),
+                    ),
+                    if (circle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        circle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 7),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        _posterStatPill('已缓 $cached', const Color(0xFF34D399)),
+                        if (uncachedZh > 0) _posterStatPill('中文 $uncachedZh', const Color(0xFFFBBF24)),
+                        if (officialCnt > 0) _posterStatPill('正版 $officialCnt', const Color(0xFF60A5FA)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // Subtle specular outer rim
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.24), width: 0.8),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _posterStatPill(String text, Color dotColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 0.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWelcomeSetup(BuildContext context) {
+    final bool dark = AppleGlass.isDark(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: AppleGlassSurface(
+            borderRadius: 28,
+            blur: 28,
+            elevated: true,
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0A84FF), Color(0xFF5E5CE6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0A84FF).withValues(alpha: 0.35),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(CupertinoIcons.book_fill, color: Colors.white, size: 32),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  '连接你的本地漫画库',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                    color: AppleGlass.primaryText(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '填写局域网 NAS 上的 EH-Bridge 地址即可直连，无需 API Token。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13.5, height: 1.45, color: AppleGlass.secondaryText(context)),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _welcomeUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: 'EH-Bridge 地址',
+                    hintText: '例如 192.168.1.100:8787',
+                    prefixIcon: const Icon(CupertinoIcons.globe, size: 19),
+                    filled: true,
+                    fillColor: dark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                      borderSide: BorderSide(color: AppleGlass.borderSubtle(context)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                      borderSide: BorderSide(color: AppleGlass.borderSubtle(context)),
+                    ),
+                  ),
+                  onSubmitted: (_) {
+                    if (!_connectingWelcome) _connectFromWelcome();
+                  },
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppleGlass.accent(context),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                    ),
+                    onPressed: _connectingWelcome ? null : _connectFromWelcome,
+                    child: _connectingWelcome
+                        ? const CupertinoActivityIndicator(color: Colors.white)
+                        : const Text('进入漫画库', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorState(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 26),
+        child: AppleGlassCard(
+          borderRadius: 24,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(CupertinoIcons.wifi_slash, size: 46, color: AppleGlass.secondaryText(context)),
+              const SizedBox(height: 12),
+              Text(
+                '无法连接到 EH-Bridge',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppleGlass.primaryText(context)),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${ehBridgeSetting.normalizedServerUrl}\n${_error ?? ''}',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: AppleGlass.secondaryText(context)),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppleGlass.accent(context),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () => _loadAuthors(),
+                    child: const Text('重试连接'),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () async {
+                      final bool ok = await showEhBridgeServerConfigSheet(context);
+                      if (ok && mounted) _loadAuthors();
+                    },
+                    child: const Text('修改地址'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

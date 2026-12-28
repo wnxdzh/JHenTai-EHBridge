@@ -1,0 +1,899 @@
+/// Native Apple Liquid Glass bottom sheets for EH-Bridge management
+/// (Server address, Manual Add Author, Library & AI Settings, Custom Tags, Official Links)
+/// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jhentai/src/network/eh_bridge_request.dart';
+import 'package:jhentai/src/setting/eh_bridge_setting.dart';
+import 'package:jhentai/src/utils/toast_util.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
+
+InputDecoration _glassInputDecoration(
+  BuildContext context, {
+  required String label,
+  String? hint,
+  IconData? icon,
+}) {
+  final bool dark = AppleGlass.isDark(context);
+  return InputDecoration(
+    labelText: label,
+    hintText: hint,
+    prefixIcon: icon != null ? Icon(icon, size: 19, color: AppleGlass.secondaryText(context)) : null,
+    filled: true,
+    fillColor: dark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.78),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: AppleGlass.borderSubtle(context), width: 0.7),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: AppleGlass.borderSubtle(context), width: 0.7),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: AppleGlass.accent(context), width: 1.4),
+    ),
+  );
+}
+
+/// 1. Single-field LAN server address sheet (no API token prompt).
+Future<bool> showEhBridgeServerConfigSheet(BuildContext context) async {
+  final TextEditingController ctrl = TextEditingController(text: ehBridgeSetting.serverUrl.value);
+  bool saving = false;
+  bool connected = false;
+  String? errorText;
+
+  await showAppleGlassBottomSheet<void>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          final double bottom = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, bottom + 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'EH-Bridge 服务器地址',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: AppleGlass.primaryText(ctx),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '仅需填写局域网 NAS 地址即可直连，无需 API Token',
+                  style: TextStyle(fontSize: 13, color: AppleGlass.secondaryText(ctx)),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.url,
+                  autofocus: true,
+                  decoration: _glassInputDecoration(
+                    ctx,
+                    label: '局域网地址',
+                    hint: '例如 192.168.1.100:8787',
+                    icon: CupertinoIcons.globe,
+                  ),
+                ),
+                if (errorText != null) ...[
+                  const SizedBox(height: 10),
+                  Text(errorText!, style: const TextStyle(fontSize: 12.5, color: CupertinoColors.systemRed)),
+                ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                await ehBridgeSetting.saveConfig(url: ctrl.text);
+                                connected = true;
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              },
+                        child: const Text('直接保存'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppleGlass.accent(ctx),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                setState(() {
+                                  saving = true;
+                                  errorText = null;
+                                });
+                                try {
+                                  await ehBridgeRequest.checkHealth(baseUrl: ctrl.text);
+                                  await ehBridgeSetting.saveConfig(url: ctrl.text);
+                                  HapticFeedback.lightImpact();
+                                  connected = true;
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                } catch (e) {
+                                  setState(() => errorText = e.toString());
+                                } finally {
+                                  setState(() => saving = false);
+                                }
+                              },
+                        child: Text(saving ? '连接中...' : '连接并进入'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+  ctrl.dispose();
+  return connected;
+}
+
+/// 2. Manual Add Author / Circle / Cosplayer sheet (hidden inside `···` menu by default).
+Future<bool> showEhBridgeAddAuthorSheet(BuildContext context) async {
+  String ns = 'artist';
+  final TextEditingController nameCtrl = TextEditingController();
+  final TextEditingController aliasCtrl = TextEditingController();
+  bool busy = false;
+  bool added = false;
+  String? err;
+
+  await showAppleGlassBottomSheet<void>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          final double bottom = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, bottom + 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '添加收藏作者 / 社团',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: AppleGlass.primaryText(ctx),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<String>(
+                    groupValue: ns,
+                    children: const {
+                      'artist': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('画师')),
+                      'group': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('社团/团队')),
+                      'cosplayer': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('Coser')),
+                    },
+                    onValueChanged: (String? v) {
+                      if (v != null) setState(() => ns = v);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: _glassInputDecoration(
+                    ctx,
+                    label: 'E 站英文标签名',
+                    hint: '例如 sinokuma suketarou',
+                    icon: CupertinoIcons.tag,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: aliasCtrl,
+                  decoration: _glassInputDecoration(
+                    ctx,
+                    label: '显示别名（可选，留空自动识别日文名）',
+                    hint: '例如 しのくまスケ太郎',
+                    icon: CupertinoIcons.person,
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 10),
+                  Text(err!, style: const TextStyle(fontSize: 12.5, color: CupertinoColors.systemRed)),
+                ],
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppleGlass.accent(ctx),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final String rawName = nameCtrl.text.trim();
+                            if (rawName.isEmpty) {
+                              setState(() => err = '请输入英文标签名');
+                              return;
+                            }
+                            setState(() {
+                              busy = true;
+                              err = null;
+                            });
+                            try {
+                              await ehBridgeRequest.favoriteAndSyncAuthor(
+                                ns: ns,
+                                name: rawName,
+                                alias: aliasCtrl.text.trim(),
+                              );
+                              HapticFeedback.lightImpact();
+                              added = true;
+                              toast('已收藏并同步作品库');
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            } catch (e) {
+                              setState(() => err = e.toString());
+                            } finally {
+                              setState(() => busy = false);
+                            }
+                          },
+                    child: Text(busy ? '正在同步 E 站作品...' : '收藏并同步作品库'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+  nameCtrl.dispose();
+  aliasCtrl.dispose();
+  return added;
+}
+
+/// 3. Native Library, 115 Cloud & Local/Cloud AI Settings sheet.
+Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
+  Map<String, dynamic> initial = {};
+  String clientIp = '';
+  try {
+    final Map<String, dynamic> resp = await ehBridgeRequest.fetchSettings();
+    clientIp = (resp['client_ip'] ?? '').toString();
+    if (resp['settings'] is Map) {
+      initial = Map<String, dynamic>.from(resp['settings'] as Map);
+    }
+  } catch (e) {
+    toast('读取设置失败：$e', isShort: false);
+    return;
+  }
+  if (!context.mounted) return;
+
+  final TextEditingController libCtrl = TextEditingController(text: (initial['library_dir'] ?? '').toString());
+  final TextEditingController cacheCtrl = TextEditingController(text: (initial['cache_115_dir'] ?? '').toString());
+  final TextEditingController cookieCtrl = TextEditingController();
+  final TextEditingController aiUrlCtrl = TextEditingController(text: (initial['ai_base_url'] ?? '').toString());
+  final TextEditingController aiKeyCtrl = TextEditingController();
+  final TextEditingController aiModelCtrl = TextEditingController(text: (initial['ai_model'] ?? '').toString());
+
+  bool autoArchive = initial['auto_archive'] != false;
+  bool deleteAfter = initial['delete_after_archive'] != false;
+  final bool has115 = initial['cloud115_cookie_configured'] == true;
+  final bool hasAiKey = initial['ai_api_key_configured'] == true;
+
+  bool busy = false;
+  List<String> fetchedModels = [];
+  String? statusTip;
+  bool statusError = false;
+
+  await showAppleGlassBottomSheet<void>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          final double bottom = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+
+          Widget presetChip(String label, String url, String model) {
+            return AppleGlassPill(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              onTap: () {
+                aiUrlCtrl.text = url;
+                aiModelCtrl.text = model;
+                setState(() {});
+              },
+              child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppleGlass.primaryText(ctx))),
+            );
+          }
+
+          final String lanHost = (clientIp.isNotEmpty && !clientIp.startsWith('127.')) ? clientIp : '192.168.1.100';
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, bottom + 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '漫画库与 AI 设置',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: AppleGlass.primaryText(ctx),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: libCtrl,
+                  decoration: _glassInputDecoration(ctx, label: '漫画最终归档目录', icon: CupertinoIcons.folder),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: cacheCtrl,
+                  decoration: _glassInputDecoration(ctx, label: '115 挂载暂存目录', icon: CupertinoIcons.cloud),
+                ),
+                const SizedBox(height: 10),
+                AppleGlassCard(
+                  borderRadius: 16,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('115 完成后自动解压归档', style: TextStyle(fontSize: 14, color: AppleGlass.primaryText(ctx))),
+                          ),
+                          CupertinoSwitch(
+                            value: autoArchive,
+                            activeTrackColor: AppleGlass.accent(ctx),
+                            onChanged: (v) => setState(() => autoArchive = v),
+                          ),
+                        ],
+                      ),
+                      Divider(height: 0.5, color: AppleGlass.borderSubtle(ctx)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('归档后自动清理 115 原包', style: TextStyle(fontSize: 14, color: AppleGlass.primaryText(ctx))),
+                          ),
+                          CupertinoSwitch(
+                            value: deleteAfter,
+                            activeTrackColor: AppleGlass.accent(ctx),
+                            onChanged: (v) => setState(() => deleteAfter = v),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: cookieCtrl,
+                  decoration: _glassInputDecoration(
+                    ctx,
+                    label: has115 ? '115 Cookie（已自动复用飞牛配置）' : '115 Cookie',
+                    hint: '留空保持不变',
+                    icon: CupertinoIcons.lock,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'AI 追更 / 去重引擎（兼容云端 & 本地 Ollama / LM Studio）',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppleGlass.secondaryText(ctx)),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    presetChip('💻 Ollama', 'http://$lanHost:11434/v1', 'qwen2.5:14b'),
+                    presetChip('💻 LM Studio', 'http://$lanHost:1234/v1', 'local-model'),
+                    presetChip('🖥️ NAS Ollama', 'http://host.docker.internal:11434/v1', 'qwen2.5:7b'),
+                    presetChip('DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat'),
+                    presetChip('OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'),
+                    presetChip('Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: aiUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: _glassInputDecoration(ctx, label: 'AI Base URL', hint: 'http://.../v1', icon: CupertinoIcons.link),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: aiKeyCtrl,
+                  obscureText: true,
+                  decoration: _glassInputDecoration(
+                    ctx,
+                    label: hasAiKey ? 'AI API Key（已配置，留空保持）' : 'AI API Key（本地 AI 可留空）',
+                    hint: 'sk-...',
+                    icon: CupertinoIcons.lock_shield,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: aiModelCtrl,
+                        decoration: _glassInputDecoration(ctx, label: '模型名称 (Model)', hint: 'qwen2.5:14b', icon: CupertinoIcons.sparkles),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                      onTap: busy
+                          ? null
+                          : () async {
+                              setState(() {
+                                busy = true;
+                                statusTip = '正在获取模型列表...';
+                                statusError = false;
+                              });
+                              try {
+                                final List<String> models = await ehBridgeRequest.fetchAiModels(
+                                  baseUrl: aiUrlCtrl.text.trim(),
+                                  apiKey: aiKeyCtrl.text.trim(),
+                                );
+                                setState(() {
+                                  fetchedModels = models;
+                                  statusTip = '获取到 ${models.length} 个可用模型，轻点下方即可选用';
+                                  statusError = false;
+                                });
+                              } catch (e) {
+                                setState(() {
+                                  statusTip = e.toString();
+                                  statusError = true;
+                                });
+                              } finally {
+                                setState(() => busy = false);
+                              }
+                            },
+                      child: Text('获取模型', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppleGlass.accent(ctx))),
+                    ),
+                  ],
+                ),
+                if (fetchedModels.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: fetchedModels.take(14).map((String m) {
+                      return AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        onTap: () => setState(() => aiModelCtrl.text = m),
+                        child: Text(m, style: TextStyle(fontSize: 11.5, color: AppleGlass.primaryText(ctx))),
+                      );
+                    }).toList(),
+                  ),
+                ],
+                if (statusTip != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    statusTip!,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: statusError ? CupertinoColors.systemRed : CupertinoColors.systemGreen,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setState(() {
+                                  busy = true;
+                                  statusTip = '正在测试 AI 连接...';
+                                  statusError = false;
+                                });
+                                try {
+                                  final Map<String, dynamic> r = await ehBridgeRequest.testAiConnection(
+                                    baseUrl: aiUrlCtrl.text.trim(),
+                                    apiKey: aiKeyCtrl.text.trim(),
+                                    model: aiModelCtrl.text.trim(),
+                                  );
+                                  setState(() {
+                                    statusTip = '✅ 连接成功 (${r['model'] ?? ''})';
+                                    statusError = false;
+                                  });
+                                } catch (e) {
+                                  setState(() {
+                                    statusTip = e.toString();
+                                    statusError = true;
+                                  });
+                                } finally {
+                                  setState(() => busy = false);
+                                }
+                              },
+                        child: const Text('测试 AI'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppleGlass.accent(ctx),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setState(() => busy = true);
+                                try {
+                                  await ehBridgeRequest.updateSettings({
+                                    'library_dir': libCtrl.text.trim(),
+                                    'cache_115_dir': cacheCtrl.text.trim(),
+                                    'auto_archive': autoArchive,
+                                    'delete_after_archive': deleteAfter,
+                                    if (cookieCtrl.text.trim().isNotEmpty) 'cloud115_cookie': cookieCtrl.text.trim(),
+                                    'ai_base_url': aiUrlCtrl.text.trim(),
+                                    if (aiKeyCtrl.text.trim().isNotEmpty) 'ai_api_key': aiKeyCtrl.text.trim(),
+                                    'ai_model': aiModelCtrl.text.trim(),
+                                  });
+                                  HapticFeedback.lightImpact();
+                                  toast('设置已保存');
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                } catch (e) {
+                                  setState(() {
+                                    statusTip = e.toString();
+                                    statusError = true;
+                                  });
+                                } finally {
+                                  setState(() => busy = false);
+                                }
+                              },
+                        child: Text(busy ? '保存中...' : '保存设置'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  libCtrl.dispose();
+  cacheCtrl.dispose();
+  cookieCtrl.dispose();
+  aiUrlCtrl.dispose();
+  aiKeyCtrl.dispose();
+  aiModelCtrl.dispose();
+}
+
+/// 4. Custom Tag & AI-Decensored Override Sheet (distinct from original E-Hentai tags).
+Future<bool> showEhBridgeCustomTagSheet(
+  BuildContext context,
+  Map<String, dynamic> gallery,
+) async {
+  final int gid = int.tryParse('${gallery['gid']}') ?? 0;
+  String uncMode = (gallery['custom_uncensored'] ?? '').toString();
+  final List<String> tags = ((gallery['custom_tags'] as List?) ?? []).map((e) => e.toString()).toList();
+  final TextEditingController addCtrl = TextEditingController();
+  bool saving = false;
+  bool updated = false;
+
+  await showAppleGlassBottomSheet<void>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          final double bottom = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, bottom + 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '自定义标签 & AI 去码标记',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: AppleGlass.primaryText(ctx)),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '与 E 站原始标签独立保存，重新同步不会覆盖',
+                  style: TextStyle(fontSize: 12.5, color: AppleGlass.secondaryText(ctx)),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<String>(
+                    groupValue: uncMode,
+                    children: const {
+                      '': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('跟随原版', style: TextStyle(fontSize: 12))),
+                      'ai_decensored': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('✨ AI无修正', style: TextStyle(fontSize: 12))),
+                      'manual_uncensored': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('无修正', style: TextStyle(fontSize: 12))),
+                      'force_censored': Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('有码', style: TextStyle(fontSize: 12))),
+                    },
+                    onValueChanged: (String? v) {
+                      if (v != null) setState(() => uncMode = v);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (tags.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: tags.map((String t) {
+                      return AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                        borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                        onTap: () => setState(() => tags.remove(t)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(t, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFD97706))),
+                            const SizedBox(width: 4),
+                            const Icon(CupertinoIcons.xmark, size: 12, color: Color(0xFFD97706)),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: addCtrl,
+                        decoration: _glassInputDecoration(ctx, label: '新增自定义标签', hint: '例如 AI重绘去码、精修', icon: CupertinoIcons.tag),
+                        onSubmitted: (String val) {
+                          final String c = val.trim();
+                          if (c.isNotEmpty && !tags.contains(c)) {
+                            setState(() {
+                              tags.add(c);
+                              addCtrl.clear();
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      onTap: () {
+                        final String c = addCtrl.text.trim();
+                        if (c.isNotEmpty && !tags.contains(c)) {
+                          setState(() {
+                            tags.add(c);
+                            addCtrl.clear();
+                          });
+                        }
+                      },
+                      child: Text('添加', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppleGlass.accent(ctx))),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppleGlass.accent(ctx),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            setState(() => saving = true);
+                            try {
+                              await ehBridgeRequest.updateCustomTags(
+                                gid,
+                                customUncensored: uncMode,
+                                customTags: tags,
+                              );
+                              HapticFeedback.lightImpact();
+                              updated = true;
+                              toast('自定义标签已保存');
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            } catch (e) {
+                              toast(e.toString(), isShort: false);
+                            } finally {
+                              setState(() => saving = false);
+                            }
+                          },
+                    child: Text(saving ? '保存中...' : '保存修改'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+  addCtrl.dispose();
+  return updated;
+}
+
+/// 5. Official Creator Links Editor Sheet.
+Future<bool> showEhBridgeLinksSheet(
+  BuildContext context, {
+  required String authorId,
+  required List<Map<String, dynamic>> currentCustomLinks,
+}) async {
+  final List<Map<String, String>> editable = currentCustomLinks
+      .map((e) => {'label': (e['label'] ?? '').toString(), 'url': (e['url'] ?? '').toString()})
+      .where((e) => e['url']!.isNotEmpty)
+      .toList();
+  final TextEditingController urlCtrl = TextEditingController();
+  final TextEditingController labelCtrl = TextEditingController();
+  bool saving = false;
+  bool saved = false;
+
+  await showAppleGlassBottomSheet<void>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          final double bottom = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, bottom + 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '绑定官方正版主页',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: AppleGlass.primaryText(ctx)),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '支持 DLsite、FANZA、Pixiv、X、FANBOX、Fantia、BOOTH 等链接',
+                  style: TextStyle(fontSize: 12.5, color: AppleGlass.secondaryText(ctx)),
+                ),
+                const SizedBox(height: 14),
+                if (editable.isNotEmpty) ...[
+                  ...List.generate(editable.length, (int i) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AppleGlassCard(
+                        borderRadius: 14,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    editable[i]['label']!.isNotEmpty ? editable[i]['label']! : '官方主页',
+                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(ctx)),
+                                  ),
+                                  Text(
+                                    editable[i]['url']!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(ctx)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () => setState(() => editable.removeAt(i)),
+                              child: const Icon(CupertinoIcons.minus_circle_fill, size: 20, color: CupertinoColors.systemRed),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 6),
+                ],
+                TextField(
+                  controller: urlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: _glassInputDecoration(ctx, label: '官方主页网址', hint: 'https://www.dlsite.com/...', icon: CupertinoIcons.link),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: labelCtrl,
+                        decoration: _glassInputDecoration(ctx, label: '平台名称（可留空自动识别）', hint: '例如 DLsite / X', icon: CupertinoIcons.tag),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      onTap: () {
+                        final String u = urlCtrl.text.trim();
+                        if (u.startsWith('http://') || u.startsWith('https://')) {
+                          setState(() {
+                            editable.add({'label': labelCtrl.text.trim(), 'url': u});
+                            urlCtrl.clear();
+                            labelCtrl.clear();
+                          });
+                        } else {
+                          toast('请输入以 http:// 或 https:// 开头的网址');
+                        }
+                      },
+                      child: Text('加入', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppleGlass.accent(ctx))),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppleGlass.accent(ctx),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            // Also include pending typed URL if user forgot to press 加入
+                            final String pendingUrl = urlCtrl.text.trim();
+                            if (pendingUrl.startsWith('http://') || pendingUrl.startsWith('https://')) {
+                              editable.add({'label': labelCtrl.text.trim(), 'url': pendingUrl});
+                            }
+                            setState(() => saving = true);
+                            try {
+                              await ehBridgeRequest.saveAuthorLinks(authorId, editable);
+                              HapticFeedback.lightImpact();
+                              saved = true;
+                              toast('官方主页已保存');
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            } catch (e) {
+                              toast(e.toString(), isShort: false);
+                            } finally {
+                              setState(() => saving = false);
+                            }
+                          },
+                    child: Text(saving ? '保存中...' : '保存官方主页'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+  urlCtrl.dispose();
+  labelCtrl.dispose();
+  return saved;
+}

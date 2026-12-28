@@ -1,7 +1,12 @@
-import 'package:flutter/rendering.dart';
+/// Mobile layout shell with Apple Liquid Glass backdrop, frosted drawers & floating dock
+/// (AI-assisted UI overhaul for jiangtian616/JHenTai, Apache-2.0).
+import 'dart:ui';
+
 import 'package:collection/collection.dart';
 import 'package:extended_image/extended_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/config/ui_config.dart';
 import 'package:jhentai/src/pages/download/download_base_page.dart';
@@ -15,6 +20,7 @@ import 'package:jhentai/src/routes/routes.dart';
 import 'package:jhentai/src/service/quick_search_service.dart';
 import 'package:jhentai/src/setting/user_setting.dart';
 import 'package:jhentai/src/utils/route_util.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
 import 'package:jhentai/src/widget/horizontal_safe_area.dart';
 import 'package:jhentai/src/widget/will_pop_interceptor.dart';
 
@@ -31,87 +37,212 @@ class MobileLayoutPageV2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(
-      () => WillPopInterceptor(
-        child: Scaffold(
-          key: MobileLayoutPageV2State.scaffoldKey,
-          drawerEdgeDragWidth: preferenceSetting.drawerGestureEdgeWidth.value.toDouble(),
-          drawer: buildLeftDrawer(context),
-          drawerEnableOpenDragGesture: preferenceSetting.enableLeftMenuDrawerGesture.isTrue,
-          endDrawer: buildRightDrawer(),
-          endDrawerEnableOpenDragGesture: preferenceSetting.enableQuickSearchDrawerGesture.isTrue,
+    return Obx(() {
+      final bool showDock = preferenceSetting.hideBottomBar.isFalse;
+      final MediaQueryData mq = MediaQuery.of(context);
+      final double dockClearance = showDock ? 82 : 0;
 
-          /// tab pages are not routes, so they are not wrapped by [EHPage]. Drawers and bottom bar avoid insets by themselves.
-          body: HorizontalSafeArea(child: buildBody()),
-          bottomNavigationBar: preferenceSetting.hideBottomBar.isTrue ? null : buildBottomNavigationBar(context),
+      return WillPopInterceptor(
+        child: AppleGlassBackdrop(
+          child: Scaffold(
+            key: MobileLayoutPageV2State.scaffoldKey,
+            backgroundColor: Colors.transparent,
+            extendBody: true,
+            drawerEdgeDragWidth: preferenceSetting.drawerGestureEdgeWidth.value.toDouble(),
+            drawer: buildLeftDrawer(context),
+            drawerEnableOpenDragGesture: preferenceSetting.enableLeftMenuDrawerGesture.isTrue,
+            endDrawer: buildRightDrawer(context),
+            endDrawerEnableOpenDragGesture: preferenceSetting.enableQuickSearchDrawerGesture.isTrue,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                MediaQuery(
+                  data: mq.copyWith(
+                    padding: mq.padding.copyWith(
+                      bottom: mq.padding.bottom + dockClearance,
+                    ),
+                  ),
+                  child: HorizontalSafeArea(child: buildBody()),
+                ),
+                if (showDock)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: buildBottomNavigationBar(context),
+                  ),
+              ],
+            ),
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   Widget buildLeftDrawer(BuildContext context) {
+    final bool dark = AppleGlass.isDark(context);
     return Drawer(
-      width: 278,
-      child: GetBuilder<MobileLayoutPageV2Logic>(
-        id: logic.tabBarId,
-        builder: (_) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const EHUserAvatar(),
-              Expanded(
-                child: ScrollConfiguration(
-                  behavior: UIConfig.leftDrawerPhysicsBehaviour,
-                  child: ListView.builder(
-                    key: const PageStorageKey('leftDrawer'),
-                    controller: state.scrollController,
-                    itemCount: state.icons.length,
-                    scrollCacheExtent: ScrollCacheExtent.pixels(1000),
-                    itemBuilder: (context, index) => ListTile(
-                      dense: true,
-                      title: Text(state.icons[index].name.name.tr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      selected: state.selectedDrawerTabIndex == index,
-                      selectedTileColor: UIConfig.mobileDrawerSelectedTileColor(context),
-                      leading: state.icons[index].unselectedIcon,
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadiusDirectional.only(topEnd: Radius.circular(32), bottomEnd: Radius.circular(32)),
+      width: 284,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(28)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: dark
+                    ? [
+                        const Color(0xFF151A27).withValues(alpha: 0.86),
+                        const Color(0xFF0D111A).withValues(alpha: 0.92),
+                      ]
+                    : [
+                        Colors.white.withValues(alpha: 0.86),
+                        const Color(0xFFF2F5FB).withValues(alpha: 0.90),
+                      ],
+              ),
+              border: Border(
+                right: BorderSide(color: AppleGlass.borderSpecular(context), width: 0.75),
+              ),
+            ),
+            child: GetBuilder<MobileLayoutPageV2Logic>(
+              id: logic.tabBarId,
+              builder: (_) => SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const EHUserAvatar(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Divider(height: 1, color: AppleGlass.borderSubtle(context)),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: ScrollConfiguration(
+                        behavior: UIConfig.leftDrawerPhysicsBehaviour,
+                        child: ListView.builder(
+                          key: const PageStorageKey('leftDrawer'),
+                          controller: state.scrollController,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          itemCount: state.icons.length,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
+                          itemBuilder: (context, index) {
+                            final bool selected = state.selectedDrawerTabIndex == index;
+                            final Color accent = AppleGlass.accent(context);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: Material(
+                                color: selected
+                                    ? accent.withValues(alpha: dark ? 0.22 : 0.13)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => logic.handleTapTabBarButton(index),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                                    child: Row(
+                                      children: [
+                                        IconTheme(
+                                          data: IconThemeData(
+                                            size: 20,
+                                            color: selected ? accent : AppleGlass.secondaryText(context),
+                                          ),
+                                          child: selected
+                                              ? state.icons[index].selectedIcon
+                                              : state.icons[index].unselectedIcon,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Text(
+                                            state.icons[index].name.name.tr,
+                                            style: TextStyle(
+                                              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                              fontSize: 14.5,
+                                              letterSpacing: -0.2,
+                                              color: selected ? accent : AppleGlass.primaryText(context),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
-                      onTap: () => logic.handleTapTabBarButton(index),
-                    ).marginOnly(right: 8, top: 2),
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget buildRightDrawer() {
-    return Drawer(width: 278, child: QuickSearchPage(scrollController: quickSearchService.drawerScrollController));
+  Widget buildRightDrawer(BuildContext context) {
+    final bool dark = AppleGlass.isDark(context);
+    return Drawer(
+      width: 284,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.horizontal(left: Radius.circular(28)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            decoration: BoxDecoration(
+              color: dark
+                  ? const Color(0xFF131824).withValues(alpha: 0.88)
+                  : Colors.white.withValues(alpha: 0.88),
+              border: Border(
+                left: BorderSide(color: AppleGlass.borderSpecular(context), width: 0.75),
+              ),
+            ),
+            child: QuickSearchPage(scrollController: quickSearchService.drawerScrollController),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget buildBottomNavigationBar(BuildContext context) {
     return GetBuilder<MobileLayoutPageV2Logic>(
       id: logic.bottomNavigationBarId,
-      builder: (_) => Theme(
-        data: Theme.of(context).copyWith(splashColor: Colors.transparent),
-        child: NavigationBar(
-          selectedIndex: state.selectedNavigationIndex,
-          onDestinationSelected: logic.handleTapNavigationBarButton,
-          /// Modified: added EH-Bridge bottom destination (AI-assisted).
-          destinations: [
-            NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: 'home'.tr),
-            NavigationDestination(icon: const Icon(Icons.download_outlined), selectedIcon: const Icon(Icons.download), label: 'download'.tr),
-            const NavigationDestination(
-              icon: Icon(Icons.auto_stories_outlined),
-              selectedIcon: Icon(Icons.auto_stories),
-              label: 'EH-Bridge',
-            ),
-            NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: 'setting'.tr),
-          ],
-        ),
+      builder: (_) => AppleFloatingGlassTabBar(
+        selectedIndex: state.selectedNavigationIndex,
+        onSelected: logic.handleTapNavigationBarButton,
+        items: [
+          AppleDockItem(
+            icon: CupertinoIcons.house,
+            selectedIcon: CupertinoIcons.house_fill,
+            label: 'home'.tr,
+          ),
+          AppleDockItem(
+            icon: CupertinoIcons.arrow_down_circle,
+            selectedIcon: CupertinoIcons.arrow_down_circle_fill,
+            label: 'download'.tr,
+          ),
+          const AppleDockItem(
+            icon: CupertinoIcons.book,
+            selectedIcon: CupertinoIcons.book_fill,
+            label: '漫画库',
+          ),
+          AppleDockItem(
+            icon: CupertinoIcons.gear_alt,
+            selectedIcon: CupertinoIcons.gear_alt_fill,
+            label: 'setting'.tr,
+          ),
+        ],
       ),
     );
   }
@@ -166,31 +297,67 @@ class EHUserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 120,
-      alignment: Alignment.center,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       child: Obx(
-        () => ListTile(
-          leading: GestureDetector(
-            child: CircleAvatar(
-              radius: 32,
-              backgroundColor: UIConfig.loginAvatarBackGroundColor(context),
-              foregroundImage: userSetting.avatarImgUrl.value != null ? ExtendedNetworkImageProvider(userSetting.avatarImgUrl.value!, cache: true) : null,
-              child:
-                  Icon(userSetting.hasLoggedIn() ? Icons.face_retouching_natural : Icons.face, color: UIConfig.loginAvatarForeGroundColor(context), size: 32),
-            ),
-          ),
-          title: Text(userSetting.nickName.value ?? userSetting.userName.value ?? 'tap2Login'.tr),
+        () => AppleGlassCard(
+          borderRadius: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           onTap: () async {
             if (!userSetting.hasLoggedIn()) {
               toRoute(Routes.login);
               return;
             }
-            bool? result = await Get.dialog( EHDialog(title: '${'logout'.tr} ?'));
+            bool? result = await Get.dialog(EHDialog(title: '${'logout'.tr} ?'));
             if (result == true) {
               await ehRequest.requestLogout();
             }
           },
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: AppleGlass.accent(context).withValues(alpha: 0.14),
+                foregroundImage: userSetting.avatarImgUrl.value != null
+                    ? ExtendedNetworkImageProvider(userSetting.avatarImgUrl.value!, cache: true)
+                    : null,
+                child: Icon(
+                  userSetting.hasLoggedIn() ? CupertinoIcons.person_crop_circle_fill : CupertinoIcons.person_crop_circle,
+                  color: AppleGlass.accent(context),
+                  size: 28,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      userSetting.nickName.value ?? userSetting.userName.value ?? 'tap2Login'.tr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: AppleGlass.primaryText(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      userSetting.hasLoggedIn() ? 'E-Hentai 已登录' : '轻点登录 E 站账号',
+                      style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                CupertinoIcons.chevron_forward,
+                size: 16,
+                color: AppleGlass.secondaryText(context).withValues(alpha: 0.6),
+              ),
+            ],
+          ),
         ),
       ),
     );

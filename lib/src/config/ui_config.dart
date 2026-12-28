@@ -41,8 +41,8 @@ class UIConfig {
 
   static const Duration defaultPageRouteTransitionDuration = Duration(milliseconds: 150);
   
-  static const Color defaultLightThemeColor = Color(0xFF6750A4);
-  static const Color defaultDarkThemeColor = Color(0xFFD0BCFF);
+  static const Color defaultLightThemeColor = Color(0xFF007AFF);
+  static const Color defaultDarkThemeColor = Color(0xFF0A84FF);
 
   static const Map<String, Color> galleryCategoryColor = {
     'Doujinshi': Color(0xfffc4e4e),
@@ -197,9 +197,13 @@ class UIConfig {
   static const double galleryCardTextSize = 12;
   static const double galleryCardReadProgressIndicatorSize = 9;
 
-  static Color galleryCardBackGroundColor(BuildContext context) => Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.8);
+  static Color galleryCardBackGroundColor(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF1A202E).withValues(alpha: 0.78)
+      : Colors.white.withValues(alpha: 0.80);
 
-  static Color galleryCardShadowColor(BuildContext context) => Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.2);
+  static Color galleryCardShadowColor(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+      ? Colors.black.withValues(alpha: 0.34)
+      : const Color(0xFF1E293B).withValues(alpha: 0.08);
 
   static Color galleryCardTextColor(BuildContext context) => Theme.of(context).colorScheme.outline;
   static const double galleryCardTagsHeight = 70;

@@ -20,6 +20,7 @@ import 'package:jhentai/src/pages/eh_bridge/eh_bridge_push_sheet.dart';
 import 'package:jhentai/src/routes/routes.dart';
 import 'package:jhentai/src/service/archive_download_service.dart';
 import 'package:jhentai/src/utils/uuid_util.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
 import 'package:jhentai/src/widget/eh_alert_dialog.dart';
 import 'package:jhentai/src/widget/eh_gallery_detail_dialog.dart';
 import 'package:jhentai/src/widget/eh_image.dart';
@@ -69,26 +70,34 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
     return GetBuilder<DetailsPageLogic>(
       global: false,
       init: logic,
-      builder: (_) => Scaffold(
-        appBar: buildAppBar(context),
+      builder: (_) => AppleGlassBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          extendBodyBehindAppBar: true,
+          appBar: buildAppBar(context),
 
-        /// The content extends under iPhone Duo's vertical bar while the app bar and the floating button keep avoiding it, see
-        /// [EHPage.extendIntoVerticalBar]. Builder reads the padding below Scaffold, which has removed the top inset for the body.
-        body: Builder(
-          builder: (context) => MediaQuery.removePadding(context: context, removeLeft: true, removeRight: true, child: buildBody(context)),
+          /// The content extends under iPhone Duo's vertical bar while the app bar and the floating button keep avoiding it, see
+          /// [EHPage.extendIntoVerticalBar]. Builder reads the padding below Scaffold, which has removed the top inset for the body.
+          body: Builder(
+            builder: (context) => MediaQuery.removePadding(context: context, removeLeft: true, removeRight: true, child: buildBody(context)),
+          ),
+          floatingActionButton: buildFloatingActionButton(),
         ),
-        floatingActionButton: buildFloatingActionButton(),
       ),
     );
   }
 
   AppBar buildAppBar(BuildContext context) {
     return AppBar(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      flexibleSpace: const AppleGlassBarBackground(),
       title: GetBuilder<DetailsPageLogic>(
         id: DetailsPageLogic.galleryId,
         global: false,
         init: logic,
-        builder: (_) => Text(logic.mainTitleText.breakWord, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+        builder: (_) => Text(logic.mainTitleText.breakWord, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.25)),
       ),
       actions: [
         _buildMenuButton(context),
@@ -219,6 +228,7 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
           controller: state.scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(250),
           slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).top + 6)),
             CupertinoSliverRefreshControl(onRefresh: logic.handleRefresh),
             if (preferenceSetting.showAllGalleryTitles.isTrue) _buildSubTitle(context),
             buildDetail(context),
@@ -239,15 +249,19 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
 
   Widget buildDetail(BuildContext context) {
     return SliverToBoxAdapter(
-      child: Container(
-        height: UIConfig.detailsPageHeaderHeight,
-        margin: const EdgeInsets.only(top: 12, left: UIConfig.detailPagePadding, right: UIConfig.detailPagePadding),
-        child: Row(
-          children: [
-            _buildCover(context),
-            const SizedBox(width: 10),
-            Expanded(child: _buildInfo(context)),
-          ],
+      child: AppleGlassCard(
+        borderRadius: 22,
+        margin: const EdgeInsets.only(top: 10, left: UIConfig.detailPagePadding, right: UIConfig.detailPagePadding),
+        padding: const EdgeInsets.all(12),
+        child: SizedBox(
+          height: UIConfig.detailsPageHeaderHeight,
+          child: Row(
+            children: [
+              _buildCover(context),
+              const SizedBox(width: 12),
+              Expanded(child: _buildInfo(context)),
+            ],
+          ),
         ),
       ),
     );
@@ -872,29 +886,33 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
 
   Widget buildActions(BuildContext context) {
     return SliverToBoxAdapter(
-      child: Container(
-        height: UIConfig.detailsPageActionsHeight,
-        margin: const EdgeInsets.only(top: 20, bottom: 16, left: UIConfig.detailPagePadding, right: UIConfig.detailPagePadding),
-        child: LayoutBuilder(
-          builder: (_, BoxConstraints constraints) => ListView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            itemExtent: max(UIConfig.detailsPageActionExtent, (constraints.maxWidth - UIConfig.detailPagePadding * 2) / 9),
-            padding: EdgeInsets.zero,
-            children: [
-              _buildReadButton(context),
-              _buildDownloadButton(context),
-              _buildFavoriteButton(context),
-              /// Modified: inserted EH-Bridge push action between Favorite and Rating (AI-assisted).
-              _buildEhBridgeButton(context),
-              _buildRatingButton(context),
-              _buildArchiveButton(context),
-              _buildHHButton(context),
-              _buildSimilarButton(context),
-              _buildTorrentButton(context),
-              // _buildStatisticButton(context),
-            ],
-          ).enableMouseDrag(withScrollBar: false),
+      child: AppleGlassCard(
+        borderRadius: 20,
+        margin: const EdgeInsets.only(top: 14, bottom: 14, left: UIConfig.detailPagePadding, right: UIConfig.detailPagePadding),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: SizedBox(
+          height: UIConfig.detailsPageActionsHeight,
+          child: LayoutBuilder(
+            builder: (_, BoxConstraints constraints) => ListView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+              itemExtent: max(UIConfig.detailsPageActionExtent, (constraints.maxWidth - 8) / 9),
+              padding: EdgeInsets.zero,
+              children: [
+                _buildReadButton(context),
+                _buildDownloadButton(context),
+                _buildFavoriteButton(context),
+                /// Modified: inserted EH-Bridge push action between Favorite and Rating (AI-assisted).
+                _buildEhBridgeButton(context),
+                _buildRatingButton(context),
+                _buildArchiveButton(context),
+                _buildHHButton(context),
+                _buildSimilarButton(context),
+                _buildTorrentButton(context),
+                // _buildStatisticButton(context),
+              ],
+            ).enableMouseDrag(withScrollBar: false),
+          ),
         ),
       ),
     );
@@ -1051,8 +1069,8 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
         return IconTextButton(
           width: UIConfig.detailsPageActionExtent,
           icon: Icon(
-            Icons.cloud_upload_rounded,
-            color: UIConfig.detailsPageActionIconColor(context),
+            CupertinoIcons.cloud_upload_fill,
+            color: AppleGlass.accent(context),
           ),
           text: Text(
             '推送',
@@ -1060,7 +1078,8 @@ class DetailsPage extends StatelessWidget with Scroll2TopPageMixin {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: UIConfig.detailsPageActionTextSize,
-              color: UIConfig.detailsPageActionTextColor(context),
+              fontWeight: FontWeight.w600,
+              color: AppleGlass.accent(context),
               height: 1,
             ),
           ),

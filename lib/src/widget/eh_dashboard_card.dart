@@ -27,22 +27,44 @@ class _EHDashboardCardState extends State<EHDashboardCard> {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => toRoute(
-          Routes.details,
-          arguments: DetailsPageArgument(galleryUrl: widget.gallery.galleryUrl, gallery: widget.gallery),
-        ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.36 : 0.12),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => toRoute(
+            Routes.details,
+            arguments: DetailsPageArgument(galleryUrl: widget.gallery.galleryUrl, gallery: widget.gallery),
+          ),
 
-        /// show info after image load success
-        child: Stack(
-          children: [
-            _buildCover(widget.gallery.cover),
-            if (loadSuccess) Positioned(child: _buildShade(), height: 60, width: UIConfig.dashboardCardSize, bottom: 0),
-            if (loadSuccess) Positioned(child: _buildGalleryDesc(), width: UIConfig.dashboardCardSize, bottom: 10),
-          ],
+          /// show info after image load success
+          child: Stack(
+            children: [
+              _buildCover(widget.gallery.cover),
+              if (loadSuccess) Positioned(height: 78, width: UIConfig.dashboardCardSize, bottom: 0, child: _buildShade()),
+              if (loadSuccess) Positioned(width: UIConfig.dashboardCardSize, bottom: 10, child: _buildGalleryDesc()),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.75),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -66,12 +88,16 @@ class _EHDashboardCardState extends State<EHDashboardCard> {
   }
 
   Widget _buildShade() {
-    return const DecoratedBox(
+    return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.transparent, UIConfig.dashboardCardShadeColor],
+          colors: [
+            Colors.transparent,
+            Colors.black.withValues(alpha: 0.52),
+            Colors.black.withValues(alpha: 0.86),
+          ],
         ),
       ),
     );

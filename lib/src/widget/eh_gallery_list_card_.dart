@@ -61,30 +61,47 @@ class EHGalleryListCard extends StatelessWidget {
   }
 
   Widget buildRoundGalleryCard(BuildContext context) {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: UIConfig.backGroundColor(context),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? [
+                  const Color(0xFF1A202E).withValues(alpha: 0.84),
+                  const Color(0xFF131722).withValues(alpha: 0.78),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.88),
+                  Colors.white.withValues(alpha: 0.74),
+                ],
+        ),
+        border: Border.all(
+          color: dark ? Colors.white.withValues(alpha: 0.11) : Colors.white.withValues(alpha: 0.92),
+          width: 0.75,
+        ),
         boxShadow: [
           BoxShadow(
             color: UIConfig.galleryCardShadowColor(context),
-            blurRadius: 3,
-            offset: const Offset(2, 2),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           )
         ],
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(15),
-        child: buildFlatGalleryCard(context),
+        borderRadius: BorderRadius.circular(18),
+        child: buildFlatGalleryCard(context, transparentBg: true),
       ),
     );
   }
 
-  Widget buildFlatGalleryCard(BuildContext context) {
+  Widget buildFlatGalleryCard(BuildContext context, {bool transparentBg = false}) {
     List<Widget> children = [
       buildGalleryCardCover(context),
       Expanded(
-        child: buildGalleryCardInfo(context).paddingOnly(left: 6, right: 10, top: 6, bottom: 5),
+        child: buildGalleryCardInfo(context).paddingOnly(left: 10, right: 12, top: 8, bottom: 7),
       ),
     ];
 
@@ -92,10 +109,12 @@ class EHGalleryListCard extends StatelessWidget {
       children = children.reversed.toList();
     }
 
-    Widget child = ColoredBox(
-      color: UIConfig.backGroundColor(context),
-      child: Row(children: children),
-    );
+    Widget child = transparentBg
+        ? Row(children: children)
+        : ColoredBox(
+            color: UIConfig.galleryCardBackGroundColor(context),
+            child: Row(children: children),
+          );
 
     if (gallery.blockedByLocalRules) {
       child = Blur(

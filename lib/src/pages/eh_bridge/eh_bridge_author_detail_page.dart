@@ -1,0 +1,1558 @@
+/// Native Apple Music / Apple Books style Author & Circle Detail Page
+/// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:extended_image/extended_image.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jhentai/src/network/eh_bridge_request.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_reader_page.dart';
+import 'package:jhentai/src/pages/eh_bridge/eh_bridge_sheets.dart';
+import 'package:jhentai/src/setting/eh_bridge_setting.dart';
+import 'package:jhentai/src/utils/toast_util.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
+
+class EhBridgeAuthorDetailPage extends StatefulWidget {
+  final String authorId;
+  final Map<String, dynamic>? initialAuthor;
+
+  const EhBridgeAuthorDetailPage({
+    super.key,
+    required this.authorId,
+    this.initialAuthor,
+  });
+
+  @override
+  State<EhBridgeAuthorDetailPage> createState() => _EhBridgeAuthorDetailPageState();
+}
+
+class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
+  Map<String, dynamic>? _author;
+  Map<String, dynamic>? _officialInfo;
+  List<Map<String, dynamic>> _works = [];
+  List<Map<String, dynamic>> _canonicalWorks = [];
+
+  bool _loading = true;
+  bool _busyAction = false;
+  String? _busyMessage;
+  String? _error;
+
+  String _tab = 'cached'; // cached | uncached | works
+  String _uncFilter = 'uncensored'; // uncensored | all | censored
+  bool _onlyChinese = true;
+  bool _showSearch = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+  final Set<String> _expandedCanonical = {};
+
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _author = widget.initialAuthor;
+    _loadWorks(initial: true);
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      final bool hasActive = _works.any((w) {
+        final String st = (w['cache_state'] ?? '').toString();
+        return st == 'downloading_115' || st == 'ready_to_archive' || st == 'archiving';
+      });
+      if (hasActive && mounted && !_busyAction) {
+        _loadWorks(silent: true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadWorks({bool initial = false, bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final Map<String, dynamic> data = await ehBridgeRequest.fetchAuthorWorks(widget.authorId);
+      final Map<String, dynamic> author = Map<String, dynamic>.from((data['author'] as Map?) ?? {});
+      final Map<String, dynamic> official = Map<String, dynamic>.from((data['official_info'] as Map?) ?? {});
+      final List<Map<String, dynamic>> items = ((data['items'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final List<Map<String, dynamic>> canonical = ((data['canonical_works'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        _author = author;
+        _officialInfo = official;
+        _works = items;
+        _canonicalWorks = canonical;
+        _loading = false;
+        if (initial) {
+          final bool hasCached = items.any((w) => (w['cache_state'] ?? 'uncached') != 'uncached');
+          _tab = hasCached ? 'cached' : 'works';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _runBusy(String message, Future<void> Function() task) async {
+    setState(() {
+      _busyAction = true;
+      _busyMessage = message;
+    });
+    try {
+      await task();
+    } catch (e) {
+      toast(e.toString(), isShort: false);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyAction = false;
+          _busyMessage = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _syncAuthor({required bool incremental, required int maxPages}) async {
+    await _runBusy(
+      incremental ? '正在快速增量追更...' : '正在深度拉取 $maxPages 页历史全集...',
+      () async {
+        final Map<String, dynamic> res = await ehBridgeRequest.syncAuthor(
+          widget.authorId,
+          incremental: incremental,
+          maxPages: maxPages,
+        );
+        final int cnt = int.tryParse('${res['synced_count'] ?? 0}') ?? 0;
+        toast(incremental && cnt == 0 ? '已是最新，暂无新画廊' : '同步完成，更新 $cnt 部画廊');
+        await _loadWorks(silent: true);
+        ehBridgeSetting.reloadNonce.value++;
+      },
+    );
+  }
+
+  Future<void> _cache115(int gid) async {
+    HapticFeedback.lightImpact();
+    await _runBusy('正在推送至 115 云下载...', () async {
+      final Map<String, dynamic> res = await ehBridgeRequest.pushGalleryTo115(gid);
+      toast((res['message'] ?? '已提交 115 云下载').toString());
+      await _loadWorks(silent: true);
+      ehBridgeSetting.reloadNonce.value++;
+    });
+  }
+
+  Future<void> _batchCache115(List<int> gids) async {
+    if (gids.isEmpty) return;
+    HapticFeedback.mediumImpact();
+    await _runBusy('正在批量推送 ${gids.length} 部优选作品至 115...', () async {
+      int ok = 0;
+      for (final int gid in gids) {
+        try {
+          await ehBridgeRequest.pushGalleryTo115(gid);
+          ok++;
+        } catch (_) {}
+      }
+      toast('已成功推送 $ok/${gids.length} 部优选作品至 115');
+      await _loadWorks(silent: true);
+      ehBridgeSetting.reloadNonce.value++;
+    });
+  }
+
+  Future<void> _openRelatedCreator(Map<String, dynamic> rel) async {
+    final String relId = (rel['id'] ?? '').toString();
+    final String ns = (rel['ns'] ?? 'group').toString();
+    final String name = (rel['name'] ?? '').toString();
+    final String alias = (rel['alias'] ?? '').toString();
+    final bool isFav = rel['is_favorited'] == true;
+
+    if (!isFav) {
+      await _runBusy('正在收藏并同步 ${alias.isNotEmpty ? alias : name}...', () async {
+        await ehBridgeRequest.favoriteAndSyncAuthor(ns: ns, name: name, alias: alias);
+        ehBridgeSetting.reloadNonce.value++;
+      });
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => EhBridgeAuthorDetailPage(authorId: relId),
+      ),
+    );
+    if (mounted) _loadWorks(silent: true);
+  }
+
+  void _openMoreMenu() {
+    final String displayName = (_author?['alias'] ?? '').toString().isNotEmpty
+        ? _author!['alias'].toString()
+        : (_author?['name'] ?? widget.authorId).toString();
+    showAppleGlassActionSheet(
+      context: context,
+      title: displayName,
+      subtitle: widget.authorId,
+      actions: [
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.arrow_2_circlepath,
+          title: '快速增量追更',
+          subtitle: '遇到已入库旧作自动停止，秒级完成',
+          iconColor: const Color(0xFF007AFF),
+          onTap: () => _syncAuthor(incremental: true, maxPages: 4),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.layers_alt_fill,
+          title: '深度拉取全集（最多 12 页）',
+          subtitle: '补全高产作者/社团的历史老作品',
+          iconColor: const Color(0xFF5856D6),
+          onTap: () => _syncAuthor(incremental: false, maxPages: 12),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.sparkles,
+          title: 'AI 追更与缺失中文分析',
+          subtitle: '识别跨语种同名作，提示缺失汉化',
+          iconColor: const Color(0xFFAF52DE),
+          onTap: () => _runBusy('AI 正在分析全库作品与缺失汉化...', () async {
+            await ehBridgeRequest.runAuthorAiCheck(widget.authorId);
+            toast('AI 追更分析完成');
+            await _loadWorks(silent: true);
+          }),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.wand_stars,
+          title: 'AI 深度去重整理',
+          subtitle: '合并异译/不同版本画廊',
+          iconColor: const Color(0xFF8B5CF6),
+          onTap: () => _runBusy('AI 正在合并同名异译画廊...', () async {
+            final Map<String, dynamic> r = await ehBridgeRequest.runAuthorAiDedup(widget.authorId);
+            toast((r['summary'] ?? 'AI 深度去重完成').toString());
+            await _loadWorks(silent: true);
+          }),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.search_circle_fill,
+          title: '自动探测 DLsite 正版主页',
+          subtitle: '按社团名、画师名与代表作反查 RG 主页',
+          iconColor: const Color(0xFF10B981),
+          onTap: () => _runBusy('正在探测 DLsite 正版主页...', () async {
+            final Map<String, dynamic> r = await ehBridgeRequest.probeAuthorLinks(widget.authorId);
+            final int added = int.tryParse('${r['added_count'] ?? 0}') ?? 0;
+            toast(added > 0 ? '新发现 $added 个 DLsite 主页' : '未发现更多新主页，可手动绑定');
+            await _loadWorks(silent: true);
+          }),
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.link_circle_fill,
+          title: '编辑 / 绑定官方主页',
+          subtitle: '手动添加 DLsite、FANZA、Pixiv、X 等',
+          iconColor: const Color(0xFF0EA5E9),
+          onTap: () async {
+            final List<Map<String, dynamic>> cur = ((_author?['custom_links'] as List?) ?? [])
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+            final bool saved = await showEhBridgeLinksSheet(
+              context,
+              authorId: widget.authorId,
+              currentCustomLinks: cur,
+            );
+            if (saved && mounted) {
+              _loadWorks(silent: true);
+              ehBridgeSetting.reloadNonce.value++;
+            }
+          },
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.trash,
+          title: '取消收藏此作者',
+          subtitle: '不会删除已归档到本地硬盘的漫画',
+          destructive: true,
+          onTap: () async {
+            final bool? ok = await showCupertinoDialog<bool>(
+              context: context,
+              builder: (BuildContext ctx) => CupertinoAlertDialog(
+                title: const Text('取消收藏？'),
+                content: Text('确定取消收藏「$displayName」吗？本地硬盘已归档的漫画不会被删除。'),
+                actions: [
+                  CupertinoDialogAction(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: const Text('取消'),
+                  ),
+                  CupertinoDialogAction(
+                    isDestructiveAction: true,
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: const Text('取消收藏'),
+                  ),
+                ],
+              ),
+            );
+            if (ok == true) {
+              await ehBridgeRequest.deleteAuthor(widget.authorId);
+              ehBridgeSetting.reloadNonce.value++;
+              toast('已取消收藏');
+              if (mounted) Navigator.of(context).pop();
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  void _openWorkActions(Map<String, dynamic> item, {String? coreTitle}) {
+    final int gid = int.tryParse('${item['gid']}') ?? 0;
+    final String title = (item['title_jpn'] ?? item['title'] ?? '').toString();
+    final String hash = (item['torrent_hash'] ?? '').toString();
+    final String sourceUrl = (item['source_url'] ?? 'https://e-hentai.org/g/$gid/').toString();
+    final String cleanCore = (coreTitle ?? title)
+        .replaceAll(RegExp(r'^\[[^\]]+\]\s*'), '')
+        .split('#')
+        .first
+        .trim();
+
+    showAppleGlassActionSheet(
+      context: context,
+      title: title,
+      subtitle: 'GID $gid · ${item['filecount'] ?? 0} 页 · ${item['torrent_size'] ?? '未知体积'}',
+      actions: [
+        if (cleanCore.isNotEmpty)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.cart_fill,
+            title: '在 DLsite 搜索本作正版',
+            iconColor: const Color(0xFF10B981),
+            onTap: () => ehBridgeRequest.openExternalUrl(
+              'https://www.dlsite.com/maniax/fsr/=/keyword/${Uri.encodeComponent(cleanCore)}/',
+            ),
+          ),
+        if (cleanCore.isNotEmpty)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.bag_fill,
+            title: '在 FANZA 搜索本作正版',
+            iconColor: const Color(0xFF059669),
+            onTap: () => ehBridgeRequest.openExternalUrl(
+              'https://www.dmm.co.jp/dc/doujin/-/list/narrow/=/word=${Uri.encodeComponent(cleanCore)}/',
+            ),
+          ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.tag_fill,
+          title: '自定义标签 & AI 无修正标记',
+          subtitle: 'AI 去码重绘后可独立打标，重同步不丢失',
+          iconColor: const Color(0xFFF59E0B),
+          onTap: () async {
+            final bool updated = await showEhBridgeCustomTagSheet(context, item);
+            if (updated && mounted) _loadWorks(silent: true);
+          },
+        ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.photo_fill,
+          title: '设为作者封面',
+          iconColor: const Color(0xFF007AFF),
+          onTap: () async {
+            await ehBridgeRequest.setAuthorCover(widget.authorId, gid);
+            toast('已更新作者封面');
+            ehBridgeSetting.reloadNonce.value++;
+            await _loadWorks(silent: true);
+          },
+        ),
+        if (hash.isNotEmpty)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.doc_on_clipboard,
+            title: '复制磁力链接',
+            iconColor: const Color(0xFF6366F1),
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: 'magnet:?xt=urn:btih:$hash'));
+              toast('已复制磁力链接');
+            },
+          ),
+        if ((item['cache_state'] ?? '') != 'cached' && hash.isNotEmpty)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.archivebox_fill,
+            title: '立即检查并归档到本地',
+            iconColor: const Color(0xFF3B82F6),
+            onTap: () => _runBusy('正在刷新 115 挂载并检查归档...', () async {
+              await ehBridgeRequest.archiveGallery(gid);
+              toast('已执行归档检查');
+              await _loadWorks(silent: true);
+            }),
+          ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.globe,
+          title: '在浏览器中打开 E 站原页',
+          iconColor: const Color(0xFF64748B),
+          onTap: () => ehBridgeRequest.openExternalUrl(sourceUrl),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double topPad = MediaQuery.paddingOf(context).top;
+    final double bottomPad = MediaQuery.paddingOf(context).bottom;
+    final Map<String, dynamic> author = _author ?? {};
+    final int coverGid = int.tryParse('${author['cover_gid'] ?? 0}') ?? 0;
+    final String coverUrl = ehBridgeRequest.coverUrl(coverGid);
+    final String alias = (author['alias'] ?? '').toString().trim();
+    final String rawName = (author['name'] ?? widget.authorId).toString();
+    final String displayTitle = alias.isNotEmpty ? alias : rawName;
+
+    final int cachedCount = _works.where((w) => (w['cache_state'] ?? 'uncached') != 'uncached').length;
+    final int uncachedCount = _works.length - cachedCount;
+
+    return AppleGlassBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_loading && _works.isEmpty)
+              const Center(child: CupertinoActivityIndicator(radius: 14))
+            else if (_error != null && _works.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: AppleGlassCard(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.exclamationmark_circle, size: 42, color: CupertinoColors.systemRed),
+                        const SizedBox(height: 10),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 14),
+                        FilledButton(onPressed: () => _loadWorks(), child: const Text('重新加载')),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              CustomScrollView(
+                physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+                slivers: [
+                  // Cinematic Apple Music style blurred cover hero
+                  SliverToBoxAdapter(
+                    child: _buildCinematicHero(context, coverUrl, displayTitle, author, topPad),
+                  ),
+                  CupertinoSliverRefreshControl(onRefresh: () => _loadWorks(silent: true)),
+
+                  // Optional AI Report Panel
+                  if (author['ai_report'] is Map && (author['ai_report'] as Map).isNotEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      sliver: SliverToBoxAdapter(
+                        child: _buildAiReportPanel(context, Map<String, dynamic>.from(author['ai_report'] as Map)),
+                      ),
+                    ),
+
+                  // Native Segmented Control + Compact Filter Bar
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                    sliver: SliverToBoxAdapter(
+                      child: _buildTabsAndFilters(context, cachedCount, uncachedCount, _canonicalWorks.length),
+                    ),
+                  ),
+
+                  // Works Content List
+                  ..._buildCurrentTabSlivers(context),
+
+                  SliverToBoxAdapter(child: SizedBox(height: bottomPad + 36)),
+                ],
+              ),
+
+            // Floating Frosted Top Navigation Buttons
+            Positioned(
+              top: topPad + 8,
+              left: 14,
+              right: 14,
+              child: Row(
+                children: [
+                  AppleGlassCircleButton(
+                    icon: CupertinoIcons.back,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                  const Spacer(),
+                  AppleGlassCircleButton(
+                    icon: _showSearch ? CupertinoIcons.xmark : CupertinoIcons.search,
+                    onTap: () {
+                      setState(() {
+                        _showSearch = !_showSearch;
+                        if (!_showSearch) _searchCtrl.clear();
+                      });
+                    },
+                  ),
+                  const SizedBox(width: 10),
+                  AppleGlassCircleButton(
+                    icon: CupertinoIcons.ellipsis,
+                    onTap: _openMoreMenu,
+                  ),
+                ],
+              ),
+            ),
+
+            // Busy Floating Glass Pill Indicator
+            if (_busyAction && _busyMessage != null)
+              Positioned(
+                top: topPad + 54,
+                left: 24,
+                right: 24,
+                child: Center(
+                  child: AppleGlassSurface(
+                    borderRadius: 999,
+                    blur: 24,
+                    elevated: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CupertinoActivityIndicator(radius: 8),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            _busyMessage!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCinematicHero(
+    BuildContext context,
+    String coverUrl,
+    String displayTitle,
+    Map<String, dynamic> author,
+    double topPad,
+  ) {
+    final bool dark = AppleGlass.isDark(context);
+    final Map<String, dynamic> off = _officialInfo ?? {};
+    final List<Map<String, dynamic>> related = ((off['related_creators'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final List<Map<String, dynamic>> officialLinks = ((off['official_links'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final List<Map<String, dynamic>> storeSearches = ((off['store_searches'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final String intro = (off['intro'] ?? '').toString().trim();
+    final String ns = (author['ns'] ?? 'artist').toString();
+    final String nsLabel = ns == 'group' ? '社团 / 团队' : (ns == 'cosplayer' ? 'Coser' : '画师');
+
+    return Stack(
+      children: [
+        // Atmospheric blurred cover backdrop fading seamlessly into the canvas
+        if (coverUrl.isNotEmpty)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 290 + topPad,
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ExtendedImage.network(coverUrl, cache: true, fit: BoxFit.cover),
+                  BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: dark
+                              ? [
+                                  const Color(0xFF07090F).withValues(alpha: 0.35),
+                                  const Color(0xFF07090F).withValues(alpha: 0.78),
+                                  const Color(0xFF07090F).withValues(alpha: 0.0),
+                                ]
+                              : [
+                                  Colors.white.withValues(alpha: 0.30),
+                                  const Color(0xFFEDF1F8).withValues(alpha: 0.85),
+                                  const Color(0xFFEDF1F8).withValues(alpha: 0.0),
+                                ],
+                          stops: const [0.0, 0.75, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // Foreground Hero Card Content
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, topPad + 56, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Hero(
+                    tag: 'eh_author_${widget.authorId}',
+                    child: Container(
+                      width: 102,
+                      height: 138,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: AppleGlass.softShadow(context, elevated: true),
+                        border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.18 : 0.9), width: 1),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(17),
+                        child: coverUrl.isNotEmpty
+                            ? ExtendedImage.network(coverUrl, cache: true, fit: BoxFit.cover)
+                            : Container(
+                                color: AppleGlass.surfaceSecondary(context),
+                                child: const Icon(CupertinoIcons.book_fill, size: 34),
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppleGlassPill(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                          color: AppleGlass.accent(context).withValues(alpha: 0.15),
+                          borderColor: AppleGlass.accent(context).withValues(alpha: 0.28),
+                          child: Text(
+                            nsLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppleGlass.accent(context),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          displayTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 23,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.6,
+                            height: 1.18,
+                            color: AppleGlass.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          widget.authorId,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: AppleGlass.secondaryText(context)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${_canonicalWorks.length} 部独立作品 · 共 ${_works.length} 画廊',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppleGlass.secondaryText(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+
+              if (intro.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                AppleGlassCard(
+                  borderRadius: 14,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  child: Text(
+                    intro,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, height: 1.4, color: AppleGlass.secondaryText(context)),
+                  ),
+                ),
+              ],
+
+              // Affiliated Team / Circle Bidirectional Glass Chips
+              if (related.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: related.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (BuildContext ctx, int i) {
+                      final Map<String, dynamic> r = related[i];
+                      final String label = (r['alias'] ?? '').toString().isNotEmpty
+                          ? r['alias'].toString()
+                          : (r['name'] ?? '').toString();
+                      final bool fav = r['is_favorited'] == true;
+                      return AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        color: const Color(0xFF8B5CF6).withValues(alpha: dark ? 0.22 : 0.12),
+                        borderColor: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                        onTap: () => _openRelatedCreator(r),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              r['ns'] == 'group' ? CupertinoIcons.group_solid : CupertinoIcons.paintbrush_fill,
+                              size: 13.5,
+                              color: dark ? const Color(0xFFC4B5FD) : const Color(0xFF7C3AED),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '$label · ${r['work_count'] ?? 0}作${fav ? '' : ' +收藏'}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: dark ? const Color(0xFFEDE9FE) : const Color(0xFF5B21B6),
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Icon(
+                              CupertinoIcons.chevron_forward,
+                              size: 12,
+                              color: dark ? const Color(0xFFC4B5FD) : const Color(0xFF7C3AED),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+
+              // Official Direct Websites & Storefront Quick-Search Capsule Strip
+              if (officialLinks.isNotEmpty || storeSearches.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 34,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      ...officialLinks.map((Map<String, dynamic> lk) {
+                        final String plat = (lk['platform'] ?? lk['label'] ?? '').toString();
+                        final bool isStore = (lk['cls'] ?? '') == 'plat-store';
+                        final Color tint = isStore ? const Color(0xFF10B981) : const Color(0xFF0A84FF);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                            color: tint.withValues(alpha: dark ? 0.20 : 0.12),
+                            borderColor: tint.withValues(alpha: 0.35),
+                            onTap: () => ehBridgeRequest.openExternalUrl((lk['url'] ?? '').toString()),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  isStore ? CupertinoIcons.bag_fill : CupertinoIcons.link,
+                                  size: 12.5,
+                                  color: tint,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  (lk['label'] ?? plat).toString(),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: dark ? Colors.white : tint,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(CupertinoIcons.arrow_up_right, size: 11, color: tint),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                      ...storeSearches.map((Map<String, dynamic> st) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                            onTap: () => ehBridgeRequest.openExternalUrl((st['url'] ?? '').toString()),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(CupertinoIcons.search, size: 11.5, color: AppleGlass.secondaryText(context)),
+                                const SizedBox(width: 4),
+                                Text(
+                                  (st['label'] ?? '').toString(),
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: AppleGlass.primaryText(context)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAiReportPanel(BuildContext context, Map<String, dynamic> report) {
+    final bool dark = AppleGlass.isDark(context);
+    final List<Map<String, dynamic>> recs = ((report['recommended_chinese_to_cache'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final List<Map<String, dynamic>> missing = ((report['missing_chinese_works'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return AppleGlassCard(
+      borderRadius: 18,
+      tintColor: const Color(0xFF7C3AED).withValues(alpha: dark ? 0.18 : 0.08),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(CupertinoIcons.sparkles, size: 16, color: Color(0xFFA855F7)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  (report['summary'] ?? 'AI 追更分析结果').toString(),
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppleGlass.primaryText(context)),
+                ),
+              ),
+            ],
+          ),
+          if (recs.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('新中文待缓存 (${recs.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF10B981))),
+            const SizedBox(height: 6),
+            ...recs.take(5).map((r) {
+              final int gid = int.tryParse('${r['gid']}') ?? 0;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        (r['title'] ?? 'GID $gid').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: AppleGlass.primaryText(context)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      color: AppleGlass.accent(context),
+                      onTap: () => _cache115(gid),
+                      child: const Text('推 115', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+          if (missing.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('暂无汉化 / 缺失中文 (${missing.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFF59E0B))),
+            const SizedBox(height: 4),
+            ...missing.take(4).map((m) => Text(
+                  '• ${m['work_title'] ?? 'GID ${m['gid']}'} (${m['available_lang'] ?? '外语'})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: AppleGlass.secondaryText(context)),
+                )),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabsAndFilters(BuildContext context, int cachedCnt, int uncachedCnt, int canonicalCnt) {
+    final bool dark = AppleGlass.isDark(context);
+    final Color accent = AppleGlass.accent(context);
+
+    Widget uncChip(String val, String label) {
+      final bool active = _uncFilter == val;
+      return AppleGlassPill(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+        color: active ? accent.withValues(alpha: dark ? 0.28 : 0.14) : null,
+        borderColor: active ? accent.withValues(alpha: 0.45) : null,
+        onTap: () => setState(() => _uncFilter = val),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? accent : AppleGlass.secondaryText(context),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: CupertinoSlidingSegmentedControl<String>(
+            groupValue: _tab,
+            thumbColor: dark ? const Color(0xFF283044) : Colors.white,
+            backgroundColor: dark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFF0F172A).withValues(alpha: 0.065),
+            children: {
+              'cached': Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Text('已缓存 ($cachedCnt)', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+              'uncached': Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Text('未缓存 ($uncachedCnt)', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+              'works': Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Text('作品列表 ($canonicalCnt)', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            },
+            onValueChanged: (String? v) {
+              if (v != null) {
+                HapticFeedback.selectionClick();
+                setState(() => _tab = v);
+              }
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              uncChip('uncensored', '无修正'),
+              const SizedBox(width: 6),
+              uncChip('all', '不限'),
+              const SizedBox(width: 6),
+              uncChip('censored', '有码'),
+              if (_tab != 'cached') ...[
+                const SizedBox(width: 10),
+                AppleGlassPill(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                  color: _onlyChinese ? const Color(0xFFF59E0B).withValues(alpha: dark ? 0.24 : 0.15) : null,
+                  borderColor: _onlyChinese ? const Color(0xFFF59E0B).withValues(alpha: 0.45) : null,
+                  onTap: () => setState(() => _onlyChinese = !_onlyChinese),
+                  child: Text(
+                    _onlyChinese ? '✓ 仅中文' : '全部语言',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: _onlyChinese ? FontWeight.w700 : FontWeight.w500,
+                      color: _onlyChinese ? const Color(0xFFD97706) : AppleGlass.secondaryText(context),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_showSearch) ...[
+          const SizedBox(height: 10),
+          CupertinoSearchTextField(
+            controller: _searchCtrl,
+            placeholder: '搜索作品标题、标签或自改标签...',
+            onChanged: (_) => setState(() {}),
+            style: TextStyle(color: AppleGlass.primaryText(context), fontSize: 14),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _buildCurrentTabSlivers(BuildContext context) {
+    final String q = _searchCtrl.text.trim().toLowerCase();
+
+    if (_tab == 'works') {
+      List<Map<String, dynamic>> list = List.of(_canonicalWorks);
+      if (_onlyChinese) {
+        list = list.where((w) => w['has_chinese'] == true).toList();
+      }
+      final int beforeUnc = list.length;
+      if (_uncFilter == 'uncensored') {
+        list = list.where((w) => w['effective_uncensored'] == true).toList();
+      } else if (_uncFilter == 'censored') {
+        list = list.where((w) => w['effective_uncensored'] != true).toList();
+      }
+      if (q.isNotEmpty) {
+        list = list.where((w) {
+          final String hay = '${w['canonical_title'] ?? ''} ${w['best_variant'] ?? ''}'.toLowerCase();
+          return hay.contains(q);
+        }).toList();
+      }
+
+      final List<int> pushableGids = [];
+      for (final Map<String, dynamic> w in list) {
+        if (w['has_cached'] != true && w['has_downloading'] != true && w['recommended_cache_variant'] is Map) {
+          final Map rec = w['recommended_cache_variant'] as Map;
+          if ((rec['torrent_hash'] ?? '').toString().isNotEmpty) {
+            final int gid = int.tryParse('${rec['gid']}') ?? 0;
+            if (gid > 0) pushableGids.add(gid);
+          }
+        }
+      }
+
+      final int hidden = beforeUnc - list.length;
+      return [
+        if (pushableGids.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            sliver: SliverToBoxAdapter(
+              child: AppleGlassCard(
+                borderRadius: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                onTap: () => _batchCache115(pushableGids),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: AppleGlass.accent(context).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(CupertinoIcons.bolt_fill, size: 17, color: AppleGlass.accent(context)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '一键优选推送 ${pushableGids.length} 部待缓存作品',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppleGlass.primaryText(context)),
+                          ),
+                          Text(
+                            '优先：无修正 ▸ 中文 ▸ 大体积',
+                            style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(CupertinoIcons.chevron_forward, size: 15, color: AppleGlass.accent(context)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (hidden > 0 && _uncFilter != 'all' && q.isEmpty)
+          _buildHiddenFilterHintSliver(context, hidden),
+        if (list.isEmpty)
+          _buildEmptyWorksSliver(context)
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverList.separated(
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (BuildContext ctx, int i) => _buildCanonicalWorkCard(ctx, list[i]),
+            ),
+          ),
+      ];
+    }
+
+    // Raw gallery tabs: cached or uncached
+    List<Map<String, dynamic>> list = _works.where((w) {
+      final bool isCachedSide = (w['cache_state'] ?? 'uncached') != 'uncached';
+      return _tab == 'cached' ? isCachedSide : !isCachedSide;
+    }).toList();
+
+    if (_tab == 'uncached' && _onlyChinese) {
+      list = list.where((w) => w['is_chinese'] == true).toList();
+    }
+    final int beforeUnc = list.length;
+    if (_uncFilter == 'uncensored') {
+      list = list.where((w) => w['effective_uncensored'] == true).toList();
+    } else if (_uncFilter == 'censored') {
+      list = list.where((w) => w['effective_uncensored'] != true).toList();
+    }
+    if (q.isNotEmpty) {
+      list = list.where((w) {
+        final String hay = '${w['title'] ?? ''} ${w['title_jpn'] ?? ''} ${w['gid'] ?? ''} ${w['tags_zh'] ?? ''} ${w['custom_tags'] ?? ''}'.toLowerCase();
+        return hay.contains(q);
+      }).toList();
+    }
+
+    final int hidden = beforeUnc - list.length;
+    return [
+      if (hidden > 0 && _uncFilter != 'all' && q.isEmpty)
+        _buildHiddenFilterHintSliver(context, hidden),
+      if (list.isEmpty)
+        _buildEmptyWorksSliver(context)
+      else
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverList.separated(
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (BuildContext ctx, int i) => _buildGalleryWorkCard(ctx, list[i]),
+          ),
+        ),
+    ];
+  }
+
+  Widget _buildHiddenFilterHintSliver(BuildContext context, int hidden) {
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      sliver: SliverToBoxAdapter(
+        child: AppleGlassCard(
+          borderRadius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '当前筛选隐藏了 $hidden 部作品',
+                  style: TextStyle(fontSize: 12, color: AppleGlass.secondaryText(context)),
+                ),
+              ),
+              GestureDetector(
+                onTap: () => setState(() => _uncFilter = 'all'),
+                child: Text(
+                  '查看全部',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppleGlass.accent(context)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyWorksSliver(BuildContext context) {
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+      sliver: SliverToBoxAdapter(
+        child: AppleGlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
+          child: Column(
+            children: [
+              Icon(CupertinoIcons.collections, size: 36, color: AppleGlass.secondaryText(context).withValues(alpha: 0.5)),
+              const SizedBox(height: 10),
+              Text(
+                '当前筛选下暂无作品',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '可尝试切换上方「不限」或关闭「仅中文」查看全部',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: AppleGlass.secondaryText(context)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUncBadge(Map<String, dynamic> item) {
+    final String c = (item['custom_uncensored'] ?? '').toString();
+    if (c == 'ai_decensored') {
+      return _miniTag('✨ AI无修正', const Color(0xFFF59E0B));
+    }
+    if (c == 'manual_uncensored') {
+      return _miniTag('自标无修正', const Color(0xFF0EA5E9));
+    }
+    if (c == 'force_censored') {
+      return _miniTag('有码', const Color(0xFF64748B));
+    }
+    if (item['is_uncensored'] == true) {
+      return _miniTag(item['uncensored_type'] == 'decensored' ? '去码' : '无修正', const Color(0xFF10B981));
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _miniTag(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.35), width: 0.5),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color, height: 1.1),
+      ),
+    );
+  }
+
+  Widget _buildGalleryWorkCard(BuildContext context, Map<String, dynamic> item) {
+    final int gid = int.tryParse('${item['gid']}') ?? 0;
+    final String st = (item['cache_state'] ?? 'uncached').toString();
+    final String title = ((item['title_jpn'] ?? '').toString().isNotEmpty ? item['title_jpn'] : item['title'] ?? '').toString();
+    final String hash = (item['torrent_hash'] ?? '').toString();
+    final bool isCached = st == 'cached' && (item['local_path'] ?? '').toString().isNotEmpty;
+    final bool isActive = st == 'downloading_115' || st == 'ready_to_archive' || st == 'archiving';
+    final int pct = st == 'downloading_115' ? (int.tryParse('${item['progress_115'] ?? 0}') ?? 0) : 100;
+
+    return AppleGlassCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(11),
+      onTap: isCached
+          ? () => Navigator.of(context).push(
+                CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: gid, title: title)),
+              )
+          : () => _openWorkActions(item),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: ExtendedImage.network(
+              ehBridgeRequest.coverUrl(gid),
+              width: 84,
+              height: 118,
+              cache: true,
+              fit: BoxFit.cover,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 4,
+                  children: [
+                    if (isCached) _miniTag('已归档', const Color(0xFF10B981)),
+                    if (isActive) _miniTag('115 $pct%', const Color(0xFF0A84FF)),
+                    if (item['is_chinese'] == true) _miniTag('中文', const Color(0xFFF59E0B)),
+                    _buildUncBadge(item),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    height: 1.28,
+                    color: AppleGlass.primaryText(context),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${item['filecount'] ?? 0} 页 · ★${item['rating'] ?? '-'} · ${item['torrent_size'] ?? '无种子'}',
+                  style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
+                ),
+                if (isActive) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: (pct / 100.0).clamp(0.05, 1.0),
+                      minHeight: 5,
+                      backgroundColor: AppleGlass.surfaceSecondary(context),
+                      valueColor: AlwaysStoppedAnimation<Color>(AppleGlass.accent(context)),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (isCached)
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+                        color: const Color(0xFF10B981),
+                        borderColor: Colors.transparent,
+                        onTap: () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: gid, title: title)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(CupertinoIcons.book_fill, size: 13, color: Colors.white),
+                            SizedBox(width: 5),
+                            Text('阅读', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                          ],
+                        ),
+                      )
+                    else if (!isActive && hash.isNotEmpty)
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+                        color: AppleGlass.accent(context),
+                        borderColor: Colors.transparent,
+                        onTap: () => _cache115(gid),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(CupertinoIcons.cloud_download_fill, size: 13, color: Colors.white),
+                            SizedBox(width: 5),
+                            Text('115 缓存', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                    const Spacer(),
+                    AppleGlassCircleButton(
+                      icon: CupertinoIcons.ellipsis,
+                      size: 30,
+                      iconSize: 15,
+                      onTap: () => _openWorkActions(item),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCanonicalWorkCard(BuildContext context, Map<String, dynamic> work) {
+    final String key = (work['canonical_key'] ?? work['canonical_title'] ?? '').toString();
+    final String title = (work['canonical_title'] ?? '').toString();
+    final Map<String, dynamic> best = Map<String, dynamic>.from((work['best_variant'] as Map?) ?? {});
+    final Map<String, dynamic>? cached = work['cached_variant'] is Map
+        ? Map<String, dynamic>.from(work['cached_variant'] as Map)
+        : null;
+    final Map<String, dynamic> rec = work['recommended_cache_variant'] is Map
+        ? Map<String, dynamic>.from(work['recommended_cache_variant'] as Map)
+        : best;
+    final List<Map<String, dynamic>> variants = ((work['variants'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final int bestGid = int.tryParse('${best['gid']}') ?? 0;
+    final int recGid = int.tryParse('${rec['gid']}') ?? bestGid;
+    final int cachedGid = int.tryParse('${cached?['gid'] ?? 0}') ?? 0;
+    final bool hasCached = cached != null && (cached['local_path'] ?? '').toString().isNotEmpty;
+    final bool hasDownloading = work['has_downloading'] == true;
+    final bool expanded = _expandedCanonical.contains(key);
+
+    return AppleGlassCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GestureDetector(
+                onTap: hasCached
+                    ? () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: cachedGid, title: title)),
+                        )
+                    : null,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: ExtendedImage.network(
+                    ehBridgeRequest.coverUrl(bestGid),
+                    width: 84,
+                    height: 118,
+                    cache: true,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        if (hasCached) _miniTag('已缓存', const Color(0xFF10B981)),
+                        if (hasDownloading) _miniTag('缓存中', const Color(0xFF0A84FF)),
+                        if (variants.length > 1) _miniTag('合并 ${variants.length} 版', const Color(0xFF8B5CF6)),
+                        if (rec['is_chinese'] == true) _miniTag('中文', const Color(0xFFF59E0B)),
+                        _buildUncBadge(cached ?? rec),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.25,
+                        height: 1.25,
+                        color: AppleGlass.primaryText(context),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '优选：${rec['filecount'] ?? 0} 页 · ★${rec['rating'] ?? '-'} · ${rec['torrent_size'] ?? '未知'}',
+                      style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        if (hasCached)
+                          AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+                            color: const Color(0xFF10B981),
+                            borderColor: Colors.transparent,
+                            onTap: () => Navigator.of(context).push(
+                              CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: cachedGid, title: title)),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(CupertinoIcons.book_fill, size: 13, color: Colors.white),
+                                SizedBox(width: 5),
+                                Text('阅读', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                              ],
+                            ),
+                          )
+                        else if (!hasDownloading && (rec['torrent_hash'] ?? '').toString().isNotEmpty)
+                          AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+                            color: AppleGlass.accent(context),
+                            borderColor: Colors.transparent,
+                            onTap: () => _cache115(recGid),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(CupertinoIcons.cloud_download_fill, size: 13, color: Colors.white),
+                                SizedBox(width: 5),
+                                Text('优选缓存', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                        const Spacer(),
+                        if (variants.length > 1)
+                          AppleGlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            onTap: () {
+                              setState(() {
+                                if (expanded) {
+                                  _expandedCanonical.remove(key);
+                                } else {
+                                  _expandedCanonical.add(key);
+                                }
+                              });
+                            },
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('${variants.length} 版', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppleGlass.secondaryText(context))),
+                                Icon(
+                                  expanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+                                  size: 12,
+                                  color: AppleGlass.secondaryText(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(width: 6),
+                        AppleGlassCircleButton(
+                          icon: CupertinoIcons.ellipsis,
+                          size: 30,
+                          iconSize: 15,
+                          onTap: () => _openWorkActions(cached ?? rec, coreTitle: title),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (expanded && variants.length > 1) ...[
+            const SizedBox(height: 10),
+            Divider(height: 0.5, color: AppleGlass.borderSubtle(context)),
+            const SizedBox(height: 8),
+            ...List.generate(variants.length, (int idx) {
+              final Map<String, dynamic> v = variants[idx];
+              final int vGid = int.tryParse('${v['gid']}') ?? 0;
+              final bool vCached = (v['cache_state'] ?? '') == 'cached' && (v['local_path'] ?? '').toString().isNotEmpty;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '#${idx + 1} ${v['title_jpn'] ?? v['title'] ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                          ),
+                          Text(
+                            '${v['effective_uncensored'] == true ? '无修正 · ' : ''}${v['is_chinese'] == true ? '中文 · ' : ''}${v['filecount'] ?? 0}页 · ${v['torrent_size'] ?? '无种子'}',
+                            style: TextStyle(fontSize: 10.5, color: AppleGlass.secondaryText(context)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (vCached)
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                        onTap: () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(builder: (_) => EhBridgeReaderPage(gid: vGid, title: (v['title_jpn'] ?? v['title'] ?? '').toString())),
+                        ),
+                        child: const Text('阅读', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF10B981))),
+                      )
+                    else if ((v['torrent_hash'] ?? '').toString().isNotEmpty)
+                      AppleGlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        onTap: () => _cache115(vGid),
+                        child: Text('推 115', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppleGlass.accent(context))),
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}

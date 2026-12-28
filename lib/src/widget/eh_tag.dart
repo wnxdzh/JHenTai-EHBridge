@@ -117,15 +117,22 @@ class _EHTagState extends State<EHTag> with AnimationMixin {
       );
     }
 
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
     child = Container(
       height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: widget.tag.backgroundColor ??
             (widget.addNameSpaceColor
-                ? UIConfig.zhTagNameSpaceColor[widget.tag.tagData.key] ?? UIConfig.tagNameSpaceColor[widget.tag.tagData.key] ?? UIConfig.tagNameSpaceColor['default']
-                : UIConfig.ehTagBackGroundColor(context)),
+                ? (UIConfig.zhTagNameSpaceColor[widget.tag.tagData.key] ??
+                    UIConfig.tagNameSpaceColor[widget.tag.tagData.key] ??
+                    UIConfig.tagNameSpaceColor['default'])
+                : (dark ? Colors.white.withValues(alpha: 0.09) : const Color(0xFF0F172A).withValues(alpha: 0.06))),
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: dark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFF0F172A).withValues(alpha: 0.05),
+          width: 0.5,
+        ),
       ),
       child: child,
     );

@@ -39,11 +39,11 @@ class DashboardPage extends BasePage {
   List<Widget> buildAppBarActions() {
     return [
       IconButton(
-        icon: const Icon(Icons.search),
+        icon: const Icon(CupertinoIcons.search, size: 21),
         onPressed: () => toRoute(Routes.mobileV2Search),
       ),
       IconButton(
-        icon: const Icon(Icons.more_vert),
+        icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 20),
         onPressed: MobileLayoutPageV2State.scaffoldKey.currentState?.openEndDrawer,
       ),
     ];
@@ -63,6 +63,7 @@ class DashboardPage extends BasePage {
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             scrollBehavior: UIConfig.scrollBehaviourWithScrollBarWithMouse,
             slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).top + 8)),
               buildPullDownIndicator(),
               _buildRanklistDesc(),
               _buildRanklist(),
@@ -71,6 +72,7 @@ class DashboardPage extends BasePage {
               _buildGalleryDesc(context),
               _buildGalleryBody(context),
               super.buildLoadMoreIndicator(),
+              SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 12)),
             ],
           ),
         ),
@@ -106,10 +108,10 @@ class DashboardPage extends BasePage {
             errorTapCallback: logic.loadRanklist,
             successWidgetBuilder: () => ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               itemCount: state.ranklistGalleries.length,
               itemBuilder: (_, index) => EHDashboardCard(gallery: state.ranklistGalleries[index], badge: _getRanklistBadge(index)),
-              separatorBuilder: (_, __) => const VerticalDivider(),
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
               scrollCacheExtent: ScrollCacheExtent.pixels(2000),
             ).enableMouseDrag(withScrollBar: false).fadeIn(),
           ),
@@ -138,10 +140,10 @@ class DashboardPage extends BasePage {
             errorTapCallback: logic.loadPopular,
             successWidgetBuilder: () => ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               itemCount: state.popularGalleries.length,
               itemBuilder: (_, index) => EHDashboardCard(gallery: state.popularGalleries[index]),
-              separatorBuilder: (_, __) => const VerticalDivider(),
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
               scrollCacheExtent: ScrollCacheExtent.pixels(2000),
             ).enableMouseDrag(withScrollBar: false).fadeIn(),
           ),
@@ -198,31 +200,37 @@ class _RankListDesc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('🏆 ', style: TextStyle(fontSize: 16)),
-            Text('ranklistBoard'.tr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          ],
-        ),
-        const Expanded(child: SizedBox()),
-        TextButton(
-          style: TextButton.styleFrom(padding: const EdgeInsets.only(left: 12), visualDensity: const VisualDensity(vertical: -4)),
-          onPressed: () => const TapTabBarButtonNotification(Routes.ranklist).dispatch(context),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'seeAll'.tr,
-                style: TextStyle(color: UIConfig.dashboardPageSeeAllTextColor(context), fontSize: 12, fontWeight: FontWeight.w400, height: 1),
-              ),
-              Icon(Icons.keyboard_arrow_right, color: UIConfig.dashboardPageArrowButtonColor(context)),
-            ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      child: Row(
+        children: [
+          const Icon(CupertinoIcons.rosette, size: 18, color: Color(0xFFF59E0B)),
+          const SizedBox(width: 6),
+          Text(
+            'ranklistBoard'.tr,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: -0.35),
           ),
-        )
-      ],
+          const Expanded(child: SizedBox()),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => const TapTabBarButtonNotification(Routes.ranklist).dispatch(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'seeAll'.tr,
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(CupertinoIcons.chevron_forward, size: 13, color: Theme.of(context).colorScheme.primary),
+                ],
+              ),
+            ),
+          )
+        ],
+      ),
     );
   }
 }
@@ -232,31 +240,37 @@ class _PopularListDesc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('🥵 ', style: TextStyle(fontSize: 16)),
-            Text('popular'.tr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          ],
-        ),
-        const Expanded(child: SizedBox()),
-        TextButton(
-          style: TextButton.styleFrom(padding: const EdgeInsets.only(left: 12), visualDensity: const VisualDensity(vertical: -4)),
-          onPressed: () => const TapTabBarButtonNotification(Routes.popular).dispatch(context),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'seeAll'.tr,
-                style: TextStyle(color: UIConfig.dashboardPageSeeAllTextColor(context), fontSize: 12, fontWeight: FontWeight.w400, height: 1),
-              ),
-              Icon(Icons.keyboard_arrow_right, color: UIConfig.dashboardPageArrowButtonColor(context)),
-            ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      child: Row(
+        children: [
+          const Icon(CupertinoIcons.flame_fill, size: 18, color: Color(0xFFEF4444)),
+          const SizedBox(width: 6),
+          Text(
+            'popular'.tr,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: -0.35),
           ),
-        )
-      ],
+          const Expanded(child: SizedBox()),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => const TapTabBarButtonNotification(Routes.popular).dispatch(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'seeAll'.tr,
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(CupertinoIcons.chevron_forward, size: 13, color: Theme.of(context).colorScheme.primary),
+                ],
+              ),
+            ),
+          )
+        ],
+      ),
     );
   }
 }
@@ -268,18 +282,20 @@ class _GalleryListDesc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('🎁 ', style: TextStyle(fontSize: 16)),
-            Text('newest'.tr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          ],
-        ),
-        const Expanded(child: SizedBox()),
-        Row(mainAxisSize: MainAxisSize.min, children: actions)
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Row(
+        children: [
+          const Icon(CupertinoIcons.sparkles, size: 18, color: Color(0xFF0A84FF)),
+          const SizedBox(width: 6),
+          Text(
+            'newest'.tr,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: -0.35),
+          ),
+          const Expanded(child: SizedBox()),
+          Row(mainAxisSize: MainAxisSize.min, children: actions)
+        ],
+      ),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:jhentai/src/pages/layout/mobile_v2/notification/tap_menu_button_notification.dart';
 import 'package:jhentai/src/setting/style_setting.dart';
 import 'package:jhentai/src/service/log.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
 import 'package:jhentai/src/widget/eh_wheel_speed_controller.dart';
 
 import '../../config/ui_config.dart';
@@ -46,13 +47,15 @@ abstract class BasePage<L extends BasePageLogic, S extends BasePageState> extend
 
   @override
   Widget build(BuildContext context) {
+    final bool hasAppBar = showFilterButton || showJumpButton || showMenuButton || showTitle;
     return GetBuilder<L>(
       global: false,
       init: logic,
       builder: (_) => Scaffold(
-        backgroundColor: UIConfig.backGroundColor(context),
-        appBar: showFilterButton || showJumpButton || showMenuButton || showTitle ? buildAppBar(context) : null,
-        body: SafeArea(child: buildBody(context)),
+        backgroundColor: Colors.transparent,
+        extendBodyBehindAppBar: hasAppBar,
+        appBar: hasAppBar ? buildAppBar(context) : null,
+        body: SafeArea(top: false, bottom: false, child: buildBody(context)),
         floatingActionButton: showScroll2TopButton ? buildFloatingActionButton() : null,
       ),
     );
@@ -60,8 +63,17 @@ abstract class BasePage<L extends BasePageLogic, S extends BasePageState> extend
 
   AppBar? buildAppBar(BuildContext context) {
     return AppBar(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      flexibleSpace: const AppleGlassBarBackground(),
       leading: showMenuButton ? buildAppBarMenuButton(context) : null,
-      title: showTitle ? Text(name!) : null,
+      title: showTitle
+          ? Text(
+              name!,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.35),
+            )
+          : null,
       centerTitle: true,
       actions: buildAppBarActions(),
     );
@@ -69,7 +81,7 @@ abstract class BasePage<L extends BasePageLogic, S extends BasePageState> extend
 
   Widget buildAppBarMenuButton(BuildContext context) {
     return IconButton(
-      icon: Icon(Icons.menu, size: 20),
+      icon: const Icon(CupertinoIcons.line_horizontal_3, size: 21),
       onPressed: () => TapMenuButtonNotification().dispatch(context),
     );
   }
@@ -103,9 +115,11 @@ abstract class BasePage<L extends BasePageLogic, S extends BasePageState> extend
                   physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                   scrollBehavior: UIConfig.scrollBehaviourWithScrollBarWithMouse,
                   slivers: <Widget>[
+                    SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).top + 6)),
                     buildPullDownIndicator(),
                     buildGalleryCollection(context),
                     buildLoadMoreIndicator(),
+                    SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 12)),
                   ],
                 ),
               ),

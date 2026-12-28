@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:jhentai/src/pages/base/base_page.dart';
 import 'package:jhentai/src/pages/ranklist/ranklist_page_logic.dart';
 import 'package:jhentai/src/pages/ranklist/ranklist_page_state.dart';
+import 'package:jhentai/src/widget/apple_glass.dart';
 
 class RanklistPage extends BasePage {
   const RanklistPage({
@@ -27,6 +28,10 @@ class RanklistPage extends BasePage {
   @override
   AppBar? buildAppBar(BuildContext context) {
     return AppBar(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      flexibleSpace: const AppleGlassBarBackground(),
       title: Text('${state.ranklistType.name.tr} ${'ranklist'.tr}'),
       centerTitle: true,
       leading: showMenuButton ? super.buildAppBarMenuButton(context) : null,

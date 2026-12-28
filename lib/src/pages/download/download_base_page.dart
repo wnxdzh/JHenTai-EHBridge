@@ -46,6 +46,7 @@ class _DownloadPageState extends State<DownloadPage> {
   @override
   Widget build(BuildContext context) {
     return Material(
+      color: Colors.transparent,
       child: NotificationListener<DownloadPageBodyTypeChangeNotification>(
         onNotification: (DownloadPageBodyTypeChangeNotification notification) {
           setState(() {

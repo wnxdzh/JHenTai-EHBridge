@@ -41,13 +41,26 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Analyze EH-Bridge integration files
+      - name: Analyze EH-Bridge & Apple Glass UI files
         run: |
           flutter analyze --no-fatal-infos --no-fatal-warnings \
+            lib/src/config/theme_config.dart \
+            lib/src/config/ui_config.dart \
+            lib/src/widget/apple_glass.dart \
+            lib/src/widget/eh_dashboard_card.dart \
+            lib/src/widget/eh_gallery_list_card_.dart \
+            lib/src/widget/eh_tag.dart \
             lib/src/enum/config_enum.dart \
             lib/src/setting/eh_bridge_setting.dart \
             lib/src/network/eh_bridge_request.dart \
+            lib/src/pages/base/base_page.dart \
+            lib/src/pages/ranklist/ranklist_page.dart \
+            lib/src/pages/gallery/dashboard/dashboard_page.dart \
+            lib/src/pages/download/download_base_page.dart \
             lib/src/pages/eh_bridge/eh_bridge_page.dart \
+            lib/src/pages/eh_bridge/eh_bridge_author_detail_page.dart \
+            lib/src/pages/eh_bridge/eh_bridge_reader_page.dart \
+            lib/src/pages/eh_bridge/eh_bridge_sheets.dart \
             lib/src/pages/eh_bridge/eh_bridge_push_sheet.dart \
             lib/src/pages/layout/mobile_v2/mobile_layout_page_v2.dart \
             lib/src/pages/layout/mobile_v2/mobile_layout_page_v2_logic.dart \
