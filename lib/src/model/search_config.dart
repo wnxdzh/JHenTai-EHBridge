@@ -34,6 +34,7 @@ class SearchConfig {
 
   bool onlySearchExpungedGalleries = false;
   bool onlyShowGalleriesWithTorrents = false;
+  bool onlySearchUncensored = false;
 
   int? pageAtLeast;
   int? pageAtMost;
@@ -64,6 +65,7 @@ class SearchConfig {
     this.language,
     this.onlySearchExpungedGalleries = false,
     this.onlyShowGalleriesWithTorrents = false,
+    this.onlySearchUncensored = false,
     this.pageAtLeast,
     this.pageAtMost,
     this.minimumRating = 1,
@@ -90,6 +92,7 @@ class SearchConfig {
     this.language,
     this.onlySearchExpungedGalleries = false,
     this.onlyShowGalleriesWithTorrents = false,
+    this.onlySearchUncensored = false,
     this.pageAtLeast,
     this.pageAtMost,
     this.minimumRating = 1,
@@ -151,6 +154,10 @@ class SearchConfig {
 
     if (language != null) {
       params['f_search'] = (params['f_search'] ?? '') + ' language:"$language"';
+    }
+
+    if (onlySearchUncensored) {
+      params['f_search'] = '${params['f_search'] ?? ''} other:uncensored'.trim();
     }
 
     if (searchType == SearchType.gallery || searchType == SearchType.watched) {
@@ -280,6 +287,7 @@ class SearchConfig {
       language: json["language"],
       onlySearchExpungedGalleries: json["searchExpungedGalleries"],
       onlyShowGalleriesWithTorrents: json["onlyShowGalleriesWithTorrents"],
+      onlySearchUncensored: json["onlySearchUncensored"] ?? false,
       pageAtLeast: json["pageAtLeast"],
       pageAtMost: json["pageAtMost"],
       minimumRating: json["minimumRating"],
@@ -308,6 +316,7 @@ class SearchConfig {
       "language": language,
       "searchExpungedGalleries": onlySearchExpungedGalleries,
       "onlyShowGalleriesWithTorrents": onlyShowGalleriesWithTorrents,
+      "onlySearchUncensored": onlySearchUncensored,
       "pageAtLeast": pageAtLeast,
       "pageAtMost": pageAtMost,
       "minimumRating": minimumRating,
@@ -335,6 +344,7 @@ class SearchConfig {
     String? language,
     bool? searchExpungedGalleries,
     bool? onlyShowGalleriesWithTorrents,
+    bool? onlySearchUncensored,
     int? pageAtLeast,
     int? pageAtMost,
     int? minimumRating,
@@ -359,6 +369,7 @@ class SearchConfig {
       language: language ?? this.language,
       onlySearchExpungedGalleries: searchExpungedGalleries ?? onlySearchExpungedGalleries,
       onlyShowGalleriesWithTorrents: onlyShowGalleriesWithTorrents ?? this.onlyShowGalleriesWithTorrents,
+      onlySearchUncensored: onlySearchUncensored ?? this.onlySearchUncensored,
       pageAtLeast: pageAtLeast ?? this.pageAtLeast,
       pageAtMost: pageAtMost ?? this.pageAtMost,
       minimumRating: minimumRating ?? this.minimumRating,
@@ -371,6 +382,6 @@ class SearchConfig {
 
   @override
   String toString() {
-    return 'SearchConfig{searchType: $searchType, includeDoujinshi: $includeDoujinshi, includeManga: $includeManga, includeArtistCG: $includeArtistCG, includeGameCg: $includeGameCg, includeWestern: $includeWestern, includeNonH: $includeNonH, includeImageSet: $includeImageSet, includeCosplay: $includeCosplay, includeAsianPorn: $includeAsianPorn, includeMisc: $includeMisc, keyword: $keyword, tags: $tags, language: $language, onlySearchExpungedGalleries: $onlySearchExpungedGalleries, onlyShowGalleriesWithTorrents: $onlyShowGalleriesWithTorrents, pageAtLeast: $pageAtLeast, pageAtMost: $pageAtMost, minimumRating: $minimumRating, disableFilterForLanguage: $disableFilterForLanguage, disableFilterForUploader: $disableFilterForUploader, disableFilterForTags: $disableFilterForTags, searchFavoriteCategoryIndex: $searchFavoriteCategoryIndex}';
+    return 'SearchConfig{searchType: $searchType, includeDoujinshi: $includeDoujinshi, includeManga: $includeManga, includeArtistCG: $includeArtistCG, includeGameCg: $includeGameCg, includeWestern: $includeWestern, includeNonH: $includeNonH, includeImageSet: $includeImageSet, includeCosplay: $includeCosplay, includeAsianPorn: $includeAsianPorn, includeMisc: $includeMisc, keyword: $keyword, tags: $tags, language: $language, onlySearchExpungedGalleries: $onlySearchExpungedGalleries, onlyShowGalleriesWithTorrents: $onlyShowGalleriesWithTorrents, onlySearchUncensored: $onlySearchUncensored, pageAtLeast: $pageAtLeast, pageAtMost: $pageAtMost, minimumRating: $minimumRating, disableFilterForLanguage: $disableFilterForLanguage, disableFilterForUploader: $disableFilterForUploader, disableFilterForTags: $disableFilterForTags, searchFavoriteCategoryIndex: $searchFavoriteCategoryIndex}';
   }
 }

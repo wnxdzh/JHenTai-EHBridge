@@ -337,17 +337,6 @@ class _EhBridgePageState extends State<EhBridgePage> {
                     ],
                   ),
                 ),
-                if (_authors.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    '${_authors.length} 位作者',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppleGlass.secondaryText(context),
-                    ),
-                  ),
-                ],
               ],
             ],
           ),

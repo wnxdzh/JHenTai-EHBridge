@@ -150,6 +150,7 @@ class _EHSearchConfigDialogState extends State<EHSearchConfigDialog> {
                 _buildLanguageSelector().marginOnly(top: 20),
                 _buildSearchExpungedGalleriesSwitch(),
                 _buildOnlySearchGalleriesWithTorrentsSwitch(),
+                _buildOnlySearchUncensoredSwitch(),
                 _buildPageRangeSelector(),
                 _buildRatingSelector(),
                 _buildDisableFilterForLanguageSwitch(),
@@ -565,6 +566,18 @@ class _EHSearchConfigDialogState extends State<EHSearchConfigDialog> {
       trailing: Switch(
         value: searchConfig.onlyShowGalleriesWithTorrents,
         onChanged: (bool value) => setState(() => searchConfig.onlyShowGalleriesWithTorrents = value),
+      ),
+    );
+  }
+
+  Widget _buildOnlySearchUncensoredSwitch() {
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: const Text('仅搜索无修正 (Uncensored)', style: TextStyle(fontSize: 15)),
+      trailing: Switch(
+        value: searchConfig.onlySearchUncensored,
+        onChanged: (bool value) => setState(() => searchConfig.onlySearchUncensored = value),
       ),
     );
   }

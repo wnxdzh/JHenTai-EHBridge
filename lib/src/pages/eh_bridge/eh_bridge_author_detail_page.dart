@@ -12,6 +12,7 @@ import 'package:jhentai/src/network/eh_bridge_request.dart';
 import 'package:jhentai/src/pages/eh_bridge/eh_bridge_reader_page.dart';
 import 'package:jhentai/src/pages/eh_bridge/eh_bridge_sheets.dart';
 import 'package:jhentai/src/setting/eh_bridge_setting.dart';
+import 'package:jhentai/src/utils/search_util.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/apple_glass.dart';
 
@@ -45,6 +46,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
   String _uncFilter = 'uncensored'; // uncensored | all | censored
   bool _onlyChinese = true;
   bool _showSearch = false;
+  bool _showHeaderExtras = false;
   bool _showOfficialTools = false;
   bool _foldSeries = true;
   String _workSort = 'posted_desc'; // posted_desc | posted_asc | created_desc | created_asc | title_asc | title_desc | pages_desc
@@ -676,8 +678,8 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                   ),
                   CupertinoSliverRefreshControl(onRefresh: () => _loadWorks(silent: true)),
 
-                  // Optional AI Report Panel
-                  if (author['ai_report'] is Map && (author['ai_report'] as Map).isNotEmpty)
+                  // Optional AI Report Panel (hidden until header extras expanded)
+                  if (_showHeaderExtras && author['ai_report'] is Map && (author['ai_report'] as Map).isNotEmpty)
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                       sliver: SliverToBoxAdapter(
@@ -901,20 +903,45 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                             color: AppleGlass.primaryText(context),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.authorId,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: AppleGlass.secondaryText(context)),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${_canonicalWorks.length} 部独立作品 · 共 ${_works.length} 画廊',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppleGlass.secondaryText(context),
+                        const SizedBox(height: 6),
+                        AppleGlassPill(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          color: AppleGlass.accent(context).withValues(alpha: dark ? 0.22 : 0.12),
+                          borderColor: AppleGlass.accent(context).withValues(alpha: 0.38),
+                          onTap: () {
+                            final String ns = (author['ns'] ?? '').toString().trim();
+                            final String rawName = (author['name'] ?? '').toString().trim();
+                            String kw;
+                            if (ns.isNotEmpty && rawName.isNotEmpty) {
+                              kw = '$ns:"$rawName"';
+                            } else if (widget.authorId.contains(':')) {
+                              final int idx = widget.authorId.indexOf(':');
+                              kw = '${widget.authorId.substring(0, idx)}:"${widget.authorId.substring(idx + 1)}"';
+                            } else {
+                              kw = 'artist:"${widget.authorId}"';
+                            }
+                            newSearch(keyword: kw, forceNewRoute: true);
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(CupertinoIcons.tag_fill, size: 12, color: AppleGlass.accent(context)),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  widget.authorId,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppleGlass.accent(context),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(CupertinoIcons.search, size: 11.5, color: AppleGlass.accent(context)),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -947,11 +974,46 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 8),
+                        AppleGlassPill(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                          onTap: () => setState(() => _showHeaderExtras = !_showHeaderExtras),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _showHeaderExtras ? '收起工具与详情' : '工具与详情',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppleGlass.secondaryText(context),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                _showHeaderExtras ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+                                size: 11,
+                                color: AppleGlass.secondaryText(context),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ],
               ),
+
+              if (_showHeaderExtras) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '${_canonicalWorks.length} 部独立作品 · 共 ${_works.length} 画廊',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppleGlass.secondaryText(context),
+                  ),
+                ),
 
               if (intro.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -1202,6 +1264,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                   ),
                 ),
               ],
+              ],
             ],
           ),
         ),
@@ -1374,12 +1437,12 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              uncChip('uncensored', '无修正'),
-              const SizedBox(width: 6),
-              uncChip('all', '不限'),
-              const SizedBox(width: 6),
-              uncChip('censored', '有码'),
               if (_tab != 'cached') ...[
+                uncChip('uncensored', '无修正'),
+                const SizedBox(width: 6),
+                uncChip('all', '不限'),
+                const SizedBox(width: 6),
+                uncChip('censored', '有码'),
                 const SizedBox(width: 10),
                 AppleGlassPill(
                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
@@ -1395,8 +1458,8 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                     ),
                   ),
                 ),
+                const SizedBox(width: 10),
               ],
-              const SizedBox(width: 10),
               AppleGlassPill(
                 padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
                 color: _foldSeries ? const Color(0xFF8B5CF6).withValues(alpha: dark ? 0.24 : 0.14) : null,
@@ -1584,8 +1647,10 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
 
         tabParts = tabParts.where((pt) {
           final Map<String, dynamic> w = pt['work'] as Map<String, dynamic>;
-          if (_uncFilter == 'uncensored' && w['effective_uncensored'] != true) return false;
-          if (_uncFilter == 'censored' && w['effective_uncensored'] == true) return false;
+          if (_tab != 'cached') {
+            if (_uncFilter == 'uncensored' && w['effective_uncensored'] != true) return false;
+            if (_uncFilter == 'censored' && w['effective_uncensored'] == true) return false;
+          }
           if (q.isNotEmpty) {
             final String hay = '${s['series_title'] ?? ''} ${w['canonical_title'] ?? ''} ${w['variants'] ?? ''}'.toLowerCase();
             if (!hay.contains(q)) return false;
@@ -1720,7 +1785,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
               ),
             ),
           ),
-        if (hidden > 0 && _uncFilter != 'all' && q.isEmpty)
+        if (hidden > 0 && _tab != 'cached' && _uncFilter != 'all' && q.isEmpty)
           _buildHiddenFilterHintSliver(context, hidden),
         if (list.isEmpty)
           _buildEmptyWorksSliver(context)
@@ -1730,7 +1795,11 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
             sliver: SliverList.separated(
               itemCount: list.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (BuildContext ctx, int i) => _buildSeriesOrWorkCard(ctx, list[i]),
+              itemBuilder: (BuildContext ctx, int i) => _buildSeriesOrWorkCard(
+                ctx,
+                list[i],
+                hideVariantCounts: _tab == 'cached',
+              ),
             ),
           ),
       ];
@@ -1748,10 +1817,12 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
       list = list.where((w) => w['is_chinese'] == true).toList();
     }
     final int beforeUnc = list.length;
-    if (_uncFilter == 'uncensored') {
-      list = list.where((w) => w['effective_uncensored'] == true).toList();
-    } else if (_uncFilter == 'censored') {
-      list = list.where((w) => w['effective_uncensored'] != true).toList();
+    if (_tab != 'cached') {
+      if (_uncFilter == 'uncensored') {
+        list = list.where((w) => w['effective_uncensored'] == true).toList();
+      } else if (_uncFilter == 'censored') {
+        list = list.where((w) => w['effective_uncensored'] != true).toList();
+      }
     }
     if (q.isNotEmpty) {
       list = list.where((w) {
@@ -1762,7 +1833,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
 
     final int hidden = beforeUnc - list.length;
     return [
-      if (hidden > 0 && _uncFilter != 'all' && q.isEmpty)
+      if (hidden > 0 && _tab != 'cached' && _uncFilter != 'all' && q.isEmpty)
         _buildHiddenFilterHintSliver(context, hidden),
       if (list.isEmpty)
         _buildEmptyWorksSliver(context)
@@ -1989,7 +2060,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     );
   }
 
-  Widget _buildCanonicalWorkCard(BuildContext context, Map<String, dynamic> work) {
+  Widget _buildCanonicalWorkCard(BuildContext context, Map<String, dynamic> work, {bool hideVariantCounts = false}) {
     final String key = (work['canonical_key'] ?? work['canonical_title'] ?? '').toString();
     final String title = (work['canonical_title'] ?? '').toString();
     final Map<String, dynamic> best = Map<String, dynamic>.from((work['best_variant'] as Map?) ?? {});
@@ -2044,7 +2115,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                       children: [
                         if (hasCached) _miniTag('已缓存', const Color(0xFF10B981)),
                         if (hasDownloading) _miniTag('缓存中', const Color(0xFF0A84FF)),
-                        if (variants.length > 1) _miniTag('合并 ${variants.length} 版', const Color(0xFF8B5CF6)),
+                        if (!hideVariantCounts && variants.length > 1) _miniTag('合并 ${variants.length} 版', const Color(0xFF8B5CF6)),
                         if (rec['is_chinese'] == true) _miniTag('中文', const Color(0xFFF59E0B)),
                         _buildUncBadge(cached ?? rec),
                       ],
@@ -2101,7 +2172,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                             ),
                           ),
                         const Spacer(),
-                        if (variants.length > 1)
+                        if (!hideVariantCounts && variants.length > 1)
                           AppleGlassPill(
                             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             onTap: () {
@@ -2212,14 +2283,18 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     );
   }
 
-  Widget _buildSeriesOrWorkCard(BuildContext context, Map<String, dynamic> swork) {
+  Widget _buildSeriesOrWorkCard(BuildContext context, Map<String, dynamic> swork, {bool hideVariantCounts = false}) {
     final List<Map<String, dynamic>> parts = ((swork['parts'] as List?) ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     if (swork['is_series'] != true || parts.length <= 1) {
       if (parts.isNotEmpty && parts.first['work'] is Map) {
-        return _buildCanonicalWorkCard(context, Map<String, dynamic>.from(parts.first['work'] as Map));
+        return _buildCanonicalWorkCard(
+          context,
+          Map<String, dynamic>.from(parts.first['work'] as Map),
+          hideVariantCounts: hideVariantCounts,
+        );
       }
       return const SizedBox.shrink();
     }
@@ -2277,10 +2352,11 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                       runSpacing: 4,
                       children: [
                         _miniTag('系列 $badge', const Color(0xFF8B5CF6)),
-                        _miniTag(
-                          cachedParts == partCount ? '全系列已缓 $cachedParts/$partCount' : '已缓 $cachedParts/$partCount部',
-                          cachedParts == partCount ? const Color(0xFF10B981) : const Color(0xFF0A84FF),
-                        ),
+                        if (!hideVariantCounts)
+                          _miniTag(
+                            cachedParts == partCount ? '全系列已缓 $cachedParts/$partCount' : '已缓 $cachedParts/$partCount部',
+                            cachedParts == partCount ? const Color(0xFF10B981) : const Color(0xFF0A84FF),
+                          ),
                         if (swork['has_chinese'] == true) _miniTag('中文', const Color(0xFFF59E0B)),
                         if (swork['effective_uncensored'] == true) _miniTag('无修正', const Color(0xFF10B981)),
                       ],
@@ -2298,11 +2374,13 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                         color: AppleGlass.primaryText(context),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '共 $partCount 部连载分话${swork['grouping_basis'] == 'ai-series' ? ' · AI系列识别' : ''}',
-                      style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
-                    ),
+                    if (!hideVariantCounts) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '共 $partCount 部连载分话${swork['grouping_basis'] == 'ai-series' ? ' · AI系列识别' : ''}',
+                        style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(context)),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
