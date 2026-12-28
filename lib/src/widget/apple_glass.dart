@@ -170,10 +170,6 @@ class AppleGlassSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool dark = AppleGlass.isDark(context);
     final BorderRadius radius = BorderRadius.circular(borderRadius);
-    final Color topTint = tintColor ??
-        (dark ? const Color(0xFF1F2636).withValues(alpha: 0.72) : Colors.white.withValues(alpha: 0.76));
-    final Color bottomTint = tintColor?.withValues(alpha: 0.65) ??
-        (dark ? const Color(0xFF131824).withValues(alpha: 0.64) : Colors.white.withValues(alpha: 0.54));
 
     return Container(
       margin: margin,

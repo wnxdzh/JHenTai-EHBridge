@@ -46,6 +46,8 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
   bool _onlyChinese = true;
   bool _showSearch = false;
   bool _showOfficialTools = false;
+  bool _foldSeries = true;
+  String _workSort = 'posted_desc'; // posted_desc | posted_asc | created_desc | created_asc | title_asc | title_desc | pages_desc
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<String> _expandedCanonical = {};
   final Set<String> _expandedSeries = {};
@@ -1397,6 +1399,40 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
               const SizedBox(width: 10),
               AppleGlassPill(
                 padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                color: _foldSeries ? const Color(0xFF8B5CF6).withValues(alpha: dark ? 0.24 : 0.14) : null,
+                borderColor: _foldSeries ? const Color(0xFF8B5CF6).withValues(alpha: 0.45) : null,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _foldSeries = !_foldSeries);
+                },
+                child: Text(
+                  _foldSeries ? '📚 系列合并' : '📄 平铺单本',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: _foldSeries ? FontWeight.w700 : FontWeight.w500,
+                    color: _foldSeries ? (dark ? const Color(0xFFC4B5FD) : const Color(0xFF6D28D9)) : AppleGlass.secondaryText(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              AppleGlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                onTap: _showWorkSortSheet,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _workSortLabel,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                    ),
+                    const SizedBox(width: 3),
+                    Icon(CupertinoIcons.chevron_down, size: 11, color: AppleGlass.secondaryText(context)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              AppleGlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
                 color: const Color(0xFF10B981).withValues(alpha: dark ? 0.25 : 0.15),
                 borderColor: const Color(0xFF10B981).withValues(alpha: 0.45),
                 onTap: _cacheZhUncensoredLargest,
@@ -1425,26 +1461,205 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     );
   }
 
+  String get _workSortLabel {
+    switch (_workSort) {
+      case 'posted_asc':
+        return '发布(旧→新)';
+      case 'created_desc':
+        return '添加日期(新)';
+      case 'created_asc':
+        return '添加日期(旧)';
+      case 'title_asc':
+        return '按名字(A→Z)';
+      case 'title_desc':
+        return '按名字(倒序)';
+      case 'pages_desc':
+        return '按页数最多';
+      default:
+        return '发布(新→旧)';
+    }
+  }
+
+  void _showWorkSortSheet() {
+    showAppleGlassActionSheet(
+      context: context,
+      title: '作品排序方式',
+      subtitle: '适用于已缓存、未缓存与系列列表',
+      actions: [
+        for (final List<String> opt in const [
+          ['posted_desc', 'E站发布时间（最新优先）'],
+          ['posted_asc', 'E站发布时间（最早优先）'],
+          ['created_desc', '添加/入库日期（最新优先）'],
+          ['created_asc', '添加/入库日期（最早优先）'],
+          ['title_asc', '按作品名称（A → Z / 日中文）'],
+          ['title_desc', '按作品名称（倒序）'],
+          ['pages_desc', '按页数（最多优先）'],
+        ])
+          AppleGlassSheetAction(
+            icon: _workSort == opt[0] ? CupertinoIcons.checkmark : CupertinoIcons.layers_alt_fill,
+            title: opt[1],
+            iconColor: _workSort == opt[0] ? AppleGlass.accent(context) : AppleGlass.secondaryText(context),
+            onTap: () => setState(() => _workSort = opt[0]),
+          ),
+      ],
+    );
+  }
+
+  void _sortSeriesItems(List<Map<String, dynamic>> arr) {
+    String titleOf(Map<String, dynamic> x) => (x['series_title'] ?? '').toString().toLowerCase();
+    int postedOf(Map<String, dynamic> x) => int.tryParse('${x['latest_posted'] ?? 0}') ?? 0;
+    String createdOf(Map<String, dynamic> x) => (x['latest_created_at'] ?? '').toString();
+    int pagesOf(Map<String, dynamic> x) => int.tryParse('${x['max_pages'] ?? 0}') ?? 0;
+
+    arr.sort((a, b) {
+      switch (_workSort) {
+        case 'posted_asc':
+          return postedOf(a).compareTo(postedOf(b));
+        case 'created_desc':
+          return createdOf(b).compareTo(createdOf(a));
+        case 'created_asc':
+          return createdOf(a).compareTo(createdOf(b));
+        case 'title_asc':
+          return titleOf(a).compareTo(titleOf(b));
+        case 'title_desc':
+          return titleOf(b).compareTo(titleOf(a));
+        case 'pages_desc':
+          return pagesOf(b).compareTo(pagesOf(a));
+        default:
+          return postedOf(b).compareTo(postedOf(a));
+      }
+    });
+  }
+
+  void _sortRawGalleryItems(List<Map<String, dynamic>> arr) {
+    String titleOf(Map<String, dynamic> x) => ((x['title_jpn'] ?? '').toString().isNotEmpty ? x['title_jpn'] : x['title'] ?? '').toString().toLowerCase();
+    int postedOf(Map<String, dynamic> x) => int.tryParse('${x['posted'] ?? 0}') ?? 0;
+    String createdOf(Map<String, dynamic> x) => (x['created_at'] ?? '').toString();
+    int pagesOf(Map<String, dynamic> x) => int.tryParse('${x['filecount'] ?? 0}') ?? 0;
+
+    arr.sort((a, b) {
+      switch (_workSort) {
+        case 'posted_asc':
+          return postedOf(a).compareTo(postedOf(b));
+        case 'created_desc':
+          return createdOf(b).compareTo(createdOf(a));
+        case 'created_asc':
+          return createdOf(a).compareTo(createdOf(b));
+        case 'title_asc':
+          return titleOf(a).compareTo(titleOf(b));
+        case 'title_desc':
+          return titleOf(b).compareTo(titleOf(a));
+        case 'pages_desc':
+          return pagesOf(b).compareTo(pagesOf(a));
+        default:
+          return postedOf(b).compareTo(postedOf(a));
+      }
+    });
+  }
+
   List<Widget> _buildCurrentTabSlivers(BuildContext context) {
     final String q = _searchCtrl.text.trim().toLowerCase();
 
-    if (_tab == 'works') {
-      List<Map<String, dynamic>> list = List.of(_seriesWorks);
-      if (_onlyChinese) {
-        list = list.where((s) => s['has_chinese'] == true).toList();
-      }
-      final int beforeUnc = list.length;
-      if (_uncFilter == 'uncensored') {
-        list = list.where((s) => s['effective_uncensored'] == true).toList();
-      } else if (_uncFilter == 'censored') {
-        list = list.where((s) => s['effective_uncensored'] != true).toList();
-      }
-      if (q.isNotEmpty) {
-        list = list.where((s) {
-          final String hay = '${s['series_title'] ?? ''} ${s['parts'] ?? ''}'.toLowerCase();
-          return hay.contains(q);
+    if (_foldSeries || _tab == 'works') {
+      final List<Map<String, dynamic>> list = [];
+      int beforeUnc = 0;
+
+      for (final Map<String, dynamic> s in _seriesWorks) {
+        final List rawParts = (s['parts'] as List?) ?? [];
+        List<Map<String, dynamic>> tabParts = [];
+        for (final dynamic pt in rawParts) {
+          if (pt is! Map || pt['work'] is! Map) continue;
+          final Map<String, dynamic> w = Map<String, dynamic>.from(pt['work'] as Map);
+          final bool cachedOrDl = w['has_cached'] == true || w['has_downloading'] == true;
+          if (_tab == 'cached' && !cachedOrDl) continue;
+          if (_tab == 'uncached') {
+            if (cachedOrDl) continue;
+            if (_onlyChinese && w['has_chinese'] != true) continue;
+          }
+          if (_tab == 'works' && _onlyChinese && w['has_chinese'] != true) continue;
+          tabParts.add({'part_label': pt['part_label'] ?? '', 'work': w});
+        }
+        if (tabParts.isEmpty) continue;
+        beforeUnc++;
+
+        tabParts = tabParts.where((pt) {
+          final Map<String, dynamic> w = pt['work'] as Map<String, dynamic>;
+          if (_uncFilter == 'uncensored' && w['effective_uncensored'] != true) return false;
+          if (_uncFilter == 'censored' && w['effective_uncensored'] == true) return false;
+          if (q.isNotEmpty) {
+            final String hay = '${s['series_title'] ?? ''} ${w['canonical_title'] ?? ''} ${w['variants'] ?? ''}'.toLowerCase();
+            if (!hay.contains(q)) return false;
+          }
+          return true;
         }).toList();
+        if (tabParts.isEmpty) continue;
+
+        final List<String> labels = tabParts.map((p) => (p['part_label'] ?? '#').toString()).toList();
+        final String badge = tabParts.length <= 1
+            ? ''
+            : (labels.length <= 4 && labels.every((l) => l.length <= 5)
+                ? labels.join('+')
+                : '${labels.first}..${labels.last} 共${tabParts.length}部');
+        int maxPosted = 0;
+        String maxCreated = '';
+        int maxPages = 0;
+        int totalVars = 0;
+        int cachedCnt = 0;
+        int dlCnt = 0;
+        final List<int> uncachedGids = [];
+        int coverGid = int.tryParse('${s['best_cover_gid'] ?? 0}') ?? 0;
+
+        for (final Map<String, dynamic> pt in tabParts) {
+          final Map<String, dynamic> w = pt['work'] as Map<String, dynamic>;
+          if (w['has_cached'] == true) {
+            cachedCnt++;
+            final Map? cv = w['cached_variant'] as Map?;
+            if (cv != null && coverGid == (int.tryParse('${s['best_cover_gid'] ?? 0}') ?? 0)) {
+              coverGid = int.tryParse('${cv['gid'] ?? coverGid}') ?? coverGid;
+            }
+          }
+          if (w['has_downloading'] == true) dlCnt++;
+          totalVars += ((w['variants'] as List?) ?? []).length;
+          final int wp = int.tryParse('${w['latest_posted'] ?? 0}') ?? 0;
+          if (wp > maxPosted) maxPosted = wp;
+          final String wc = (w['latest_created_at'] ?? '').toString();
+          if (wc.compareTo(maxCreated) > 0) maxCreated = wc;
+          final int mpg = int.tryParse('${w['max_pages'] ?? 0}') ?? 0;
+          if (mpg > maxPages) maxPages = mpg;
+          final Map? rec = (w['recommended_cache_variant'] ?? w['best_variant']) as Map?;
+          if (w['has_cached'] != true && w['has_downloading'] != true && rec != null && (rec['torrent_hash'] ?? '').toString().isNotEmpty) {
+            final int gid = int.tryParse('${rec['gid']}') ?? 0;
+            if (gid > 0) uncachedGids.add(gid);
+          }
+        }
+        if (tabParts.length == 1) {
+          final Map<String, dynamic> w = tabParts.first['work'] as Map<String, dynamic>;
+          final Map? repV = (w['cached_variant'] ?? w['recommended_cache_variant'] ?? w['best_variant']) as Map?;
+          if (repV != null) coverGid = int.tryParse('${repV['gid']}') ?? coverGid;
+        }
+
+        list.add({
+          ...s,
+          'is_series': tabParts.length > 1,
+          'part_count': tabParts.length,
+          'series_badge': badge,
+          'best_cover_gid': coverGid,
+          'cached_parts_count': cachedCnt,
+          'downloading_parts_count': dlCnt,
+          'total_variants_count': totalVars,
+          'has_cached': cachedCnt > 0,
+          'has_downloading': dlCnt > 0,
+          'effective_uncensored': tabParts.any((p) => (p['work'] as Map)['effective_uncensored'] == true),
+          'has_chinese': tabParts.any((p) => (p['work'] as Map)['has_chinese'] == true),
+          'latest_posted': maxPosted,
+          'latest_created_at': maxCreated,
+          'max_pages': maxPages,
+          'recommended_uncached_gids': uncachedGids,
+          'parts': tabParts,
+        });
       }
+
+      _sortSeriesItems(list);
 
       final List<int> pushableGids = [];
       for (final Map<String, dynamic> s in list) {
@@ -1464,7 +1679,7 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
 
       final int hidden = beforeUnc - list.length;
       return [
-        if (pushableGids.isNotEmpty)
+        if (_tab == 'works' && pushableGids.isNotEmpty)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             sliver: SliverToBoxAdapter(
@@ -1521,11 +1736,13 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
       ];
     }
 
-    // Raw gallery tabs: cached or uncached
+    // Flat single-work mode (_foldSeries == false)
     List<Map<String, dynamic>> list = _works.where((w) {
       final bool isCachedSide = (w['cache_state'] ?? 'uncached') != 'uncached';
       return _tab == 'cached' ? isCachedSide : !isCachedSide;
     }).toList();
+
+    _sortRawGalleryItems(list);
 
     if (_tab == 'uncached' && _onlyChinese) {
       list = list.where((w) => w['is_chinese'] == true).toList();
