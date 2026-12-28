@@ -275,6 +275,8 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
   double _rightDragPx = 0.0;
   double _rightPointerY = 0.0;
   bool _rightVibrated = false;
+  bool _canPopRoute = AppleSwipeBackController.canPopAnyRoute();
+  Worker? _swipePrefWorker;
 
   late final AnimationController _retractCtrl;
   Animation<double>? _retractAnim;
@@ -283,6 +285,10 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
   @override
   void initState() {
     super.initState();
+    AppleSwipeBackController.canPopNotifier.addListener(_handleCanPopChanged);
+    _swipePrefWorker = ever<bool>(preferenceSetting.enableSwipeBackGesture, (_) {
+      if (mounted) setState(() {});
+    });
     _retractCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
     _retractCtrl.addListener(() {
       if (!mounted || _retractAnim == null) return;
@@ -296,8 +302,17 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
     });
   }
 
+  void _handleCanPopChanged() {
+    final bool next = AppleSwipeBackController.canPopNotifier.value;
+    if (mounted && next != _canPopRoute) {
+      setState(() => _canPopRoute = next);
+    }
+  }
+
   @override
   void dispose() {
+    AppleSwipeBackController.canPopNotifier.removeListener(_handleCanPopChanged);
+    _swipePrefWorker?.dispose();
     _retractCtrl.dispose();
     super.dispose();
   }
@@ -476,6 +491,8 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
 
   @override
   Widget build(BuildContext context) {
+    final bool rightEdgeActive = _canPopRoute && _swipeBackEnabled;
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -489,31 +506,21 @@ class _DualEdgeSwipeBackOverlayState extends State<DualEdgeSwipeBackOverlay> wit
         ),
 
         // Dynamic right-edge trigger strip:
-        // Active ONLY when >= 2 real PageRoutes exist (never on Home, BlankPage, or Drawer!).
-        ValueListenableBuilder<bool>(
-          valueListenable: AppleSwipeBackController.canPopNotifier,
-          builder: (BuildContext context, bool canPop, _) {
-            return Obx(() {
-              final bool enabled = canPop && preferenceSetting.enableSwipeBackGesture.isTrue;
-              if (!enabled) {
-                return const SizedBox.shrink();
-              }
-              return Positioned(
-                top: 0,
-                bottom: 0,
-                right: 0,
-                width: _edgeTriggerZone,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onHorizontalDragStart: _onRightDragStart,
-                  onHorizontalDragUpdate: _onRightDragUpdate,
-                  onHorizontalDragEnd: _onRightDragEnd,
-                  onHorizontalDragCancel: _onRightDragCancel,
-                ),
-              );
-            });
-          },
-        ),
+        // Direct child of Stack, active ONLY when >= 2 real PageRoutes exist (never on Home/Blank/Drawer).
+        if (rightEdgeActive)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: _edgeTriggerZone,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragStart: _onRightDragStart,
+              onHorizontalDragUpdate: _onRightDragUpdate,
+              onHorizontalDragEnd: _onRightDragEnd,
+              onHorizontalDragCancel: _onRightDragCancel,
+            ),
+          ),
 
         if (_rightDragPx > 1.0)
           Positioned.fill(

@@ -143,6 +143,7 @@ class Routes {
       page: () => const HomePage(),
       transition: Transition.fade,
       side: Side.fullScreen,
+      popGesture: false,
     ),
     EHPage(
       name: lock,

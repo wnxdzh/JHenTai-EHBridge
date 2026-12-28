@@ -76,9 +76,15 @@ class MobileLayoutPageV2Logic extends GetxController with DoubleTapToRefreshLogi
   }
 
   void handleTapNavigationBarButton(int index) {
-    /// Modified: lazily mount EH-Bridge tab when first selected (AI-assisted).
+    /// Lazily mount heavy/frosted tabs when first selected.
+    if (index == 1 && !state.downloadRendered) {
+      state.downloadRendered = true;
+    }
     if (index == 2 && !state.ehBridgeRendered) {
       state.ehBridgeRendered = true;
+    }
+    if (index == 3 && !state.settingRendered) {
+      state.settingRendered = true;
     }
 
     if (index != state.selectedNavigationIndex) {

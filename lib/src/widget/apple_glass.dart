@@ -296,22 +296,25 @@ class AppleGlassBarBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool dark = AppleGlass.isDark(context);
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: Container(
-          decoration: BoxDecoration(
-            color: dark
-                ? const Color(0xFF0D111A).withValues(alpha: 0.72)
-                : const Color(0xFFF6F8FC).withValues(alpha: 0.74),
-            border: showDivider
-                ? Border(
-                    bottom: BorderSide(
-                      color: AppleGlass.borderSubtle(context),
-                      width: 0.5,
-                    ),
-                  )
-                : null,
+    return SizedBox.expand(
+      child: ClipRect(
+        clipBehavior: Clip.hardEdge,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            decoration: BoxDecoration(
+              color: dark
+                  ? const Color(0xFF0D111A).withValues(alpha: 0.78)
+                  : const Color(0xFFF6F8FC).withValues(alpha: 0.80),
+              border: showDivider
+                  ? Border(
+                      bottom: BorderSide(
+                        color: AppleGlass.borderSubtle(context),
+                        width: 0.5,
+                      ),
+                    )
+                  : null,
+            ),
           ),
         ),
       ),

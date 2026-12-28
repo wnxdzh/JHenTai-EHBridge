@@ -175,23 +175,24 @@ class _AppManagerState extends State<AppManager> with WidgetsBindingObserver {
       return;
     }
 
-    if (securitySetting.enableBlur.isFalse) {
-      return;
-    }
-
-    if (securitySetting.enableAuthOnResume.isFalse) {
+    if (securitySetting.enableAuthOnResume.isFalse || securitySetting.enableBlur.isFalse) {
+      lastInactiveTime = null;
       setState(() => inBlur = false);
       return;
     }
+
+    final DateTime? inactiveAt = lastInactiveTime;
+    lastInactiveTime = null;
 
     if ((securitySetting.enablePasswordAuth.isTrue || securitySetting.enableBiometricAuth.isTrue) &&
-        DateTime.now().difference(lastInactiveTime!).inSeconds >= 3) {
+        inactiveAt != null &&
+        DateTime.now().difference(inactiveAt).inSeconds >= 3) {
       toRoute(Routes.lock);
-      Future.delayed(const Duration(milliseconds: 300), () => setState(() => inBlur = false));
-      lastInactiveTime = null;
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (mounted) setState(() => inBlur = false);
+      });
     } else {
       setState(() => inBlur = false);
-      return;
     }
   }
 

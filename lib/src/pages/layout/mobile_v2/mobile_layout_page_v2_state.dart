@@ -29,8 +29,10 @@ class MobileLayoutPageV2State with DoubleTapToRefreshStateMixin {
 
   int selectedDrawerTabIndex = 0;
   int selectedNavigationIndex = 0;
-  /// Modified: lazy render flag for the built-in EH-Bridge tab (AI-assisted).
+  /// Lazy render flags for heavy tabs (prevents mounting BackdropFilter inside Offstage on startup).
+  bool downloadRendered = false;
   bool ehBridgeRendered = false;
+  bool settingRendered = false;
 
   ScrollController scrollController = ScrollController();
 

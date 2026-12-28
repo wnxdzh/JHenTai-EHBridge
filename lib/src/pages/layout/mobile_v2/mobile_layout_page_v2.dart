@@ -1,6 +1,5 @@
-/// Mobile layout shell with Apple Liquid Glass backdrop, frosted drawers & floating dock
+/// Mobile layout shell with Apple Liquid Glass backdrop, drawers & floating dock
 /// (AI-assisted UI overhaul for jiangtian616/JHenTai, Apache-2.0).
-import 'dart:ui';
 
 import 'package:collection/collection.dart';
 import 'package:extended_image/extended_image.dart';
@@ -95,28 +94,26 @@ class MobileLayoutPageV2 extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       child: ClipRRect(
         borderRadius: const BorderRadius.horizontal(right: Radius.circular(28)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: dark
-                    ? [
-                        const Color(0xFF151A27).withValues(alpha: 0.86),
-                        const Color(0xFF0D111A).withValues(alpha: 0.92),
-                      ]
-                    : [
-                        Colors.white.withValues(alpha: 0.86),
-                        const Color(0xFFF2F5FB).withValues(alpha: 0.90),
-                      ],
-              ),
-              border: Border(
-                right: BorderSide(color: AppleGlass.borderSpecular(context), width: 0.75),
-              ),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? [
+                      const Color(0xFF151A27).withValues(alpha: 0.96),
+                      const Color(0xFF0D111A).withValues(alpha: 0.98),
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.96),
+                      const Color(0xFFF2F5FB).withValues(alpha: 0.98),
+                    ],
             ),
-            child: GetBuilder<MobileLayoutPageV2Logic>(
+            border: Border(
+              right: BorderSide(color: AppleGlass.borderSpecular(context), width: 0.75),
+            ),
+          ),
+          child: GetBuilder<MobileLayoutPageV2Logic>(
               id: logic.tabBarId,
               builder: (_) => SafeArea(
                 child: Column(
@@ -204,19 +201,14 @@ class MobileLayoutPageV2 extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       child: ClipRRect(
         borderRadius: const BorderRadius.horizontal(left: Radius.circular(28)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: Container(
-            decoration: BoxDecoration(
-              color: dark
-                  ? const Color(0xFF131824).withValues(alpha: 0.88)
-                  : Colors.white.withValues(alpha: 0.88),
-              border: Border(
-                left: BorderSide(color: AppleGlass.borderSpecular(context), width: 0.75),
-              ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF131824) : const Color(0xFFF6F8FC),
+            border: Border(
+              left: BorderSide(color: AppleGlass.borderSpecular(context), width: 0.75),
             ),
-            child: QuickSearchPage(scrollController: quickSearchService.drawerScrollController),
           ),
+          child: QuickSearchPage(scrollController: quickSearchService.drawerScrollController),
         ),
       ),
     );
@@ -262,12 +254,18 @@ class MobileLayoutPageV2 extends StatelessWidget {
           builder: (_) => Stack(
             children: [
               Offstage(offstage: state.selectedNavigationIndex != 0, child: buildHomeBody()),
-              Offstage(offstage: state.selectedNavigationIndex != 1, child: const DownloadPage()),
+              Offstage(
+                offstage: state.selectedNavigationIndex != 1,
+                child: state.downloadRendered ? const DownloadPage() : const SizedBox.shrink(),
+              ),
               Offstage(
                 offstage: state.selectedNavigationIndex != 2,
                 child: state.ehBridgeRendered ? const EhBridgePage() : const SizedBox.shrink(),
               ),
-              Offstage(offstage: state.selectedNavigationIndex != 3, child: const SettingPage()),
+              Offstage(
+                offstage: state.selectedNavigationIndex != 3,
+                child: state.settingRendered ? const SettingPage() : const SizedBox.shrink(),
+              ),
             ],
           ),
         ),
