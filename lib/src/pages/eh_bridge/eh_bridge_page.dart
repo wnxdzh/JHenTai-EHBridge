@@ -1,4 +1,4 @@
-/// Built-in EH-Bridge tab page with WebView & quick server configuration
+/// Built-in EH-Bridge tab page with WebView & one-field LAN server configuration
 /// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -24,14 +24,12 @@ class _EhBridgePageState extends State<EhBridgePage> {
   String _errorMessage = '';
 
   final TextEditingController _urlCtrl = TextEditingController();
-  final TextEditingController _tokenCtrl = TextEditingController();
   bool _testing = false;
 
   @override
   void initState() {
     super.initState();
     _urlCtrl.text = ehBridgeSetting.serverUrl.value;
-    _tokenCtrl.text = ehBridgeSetting.apiToken.value;
 
     if (ehBridgeSetting.isConfigured) {
       _initOrReloadWebView();
@@ -40,7 +38,6 @@ class _EhBridgePageState extends State<EhBridgePage> {
     _reloadWorker = ever<int>(ehBridgeSetting.reloadNonce, (_) {
       if (!mounted) return;
       _urlCtrl.text = ehBridgeSetting.serverUrl.value;
-      _tokenCtrl.text = ehBridgeSetting.apiToken.value;
       if (ehBridgeSetting.isConfigured) {
         _initOrReloadWebView();
       } else {
@@ -55,7 +52,6 @@ class _EhBridgePageState extends State<EhBridgePage> {
   void dispose() {
     _reloadWorker?.dispose();
     _urlCtrl.dispose();
-    _tokenCtrl.dispose();
     super.dispose();
   }
 
@@ -111,16 +107,16 @@ class _EhBridgePageState extends State<EhBridgePage> {
     _controller!.loadRequest(Uri.parse(targetUrl));
   }
 
-  Future<void> _saveAndConnect({required String url, required String token}) async {
+  Future<void> _saveAndConnect({required String url}) async {
     final String cleanUrl = url.trim();
     if (cleanUrl.isEmpty) {
-      toast('请填写 EH-Bridge 服务器地址');
+      toast('请填写 EH-Bridge 地址');
       return;
     }
     setState(() => _testing = true);
     try {
-      await ehBridgeRequest.checkHealth(baseUrl: cleanUrl, apiToken: token.trim());
-      await ehBridgeSetting.saveConfig(url: cleanUrl, token: token.trim());
+      await ehBridgeRequest.checkHealth(baseUrl: cleanUrl);
+      await ehBridgeSetting.saveConfig(url: cleanUrl);
       toast('已成功连接 EH-Bridge');
     } catch (e) {
       toast(e.toString(), isShort: false);
@@ -133,7 +129,6 @@ class _EhBridgePageState extends State<EhBridgePage> {
 
   Future<void> _openConfigSheet() async {
     final TextEditingController modalUrlCtrl = TextEditingController(text: ehBridgeSetting.serverUrl.value);
-    final TextEditingController modalTokenCtrl = TextEditingController(text: ehBridgeSetting.apiToken.value);
     bool saving = false;
     String? statusText;
     bool statusOk = false;
@@ -183,7 +178,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
                       const SizedBox(width: 10),
                       const Expanded(
                         child: Text(
-                          'EH-Bridge 服务器配置',
+                          'EH-Bridge 地址设置',
                           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -193,22 +188,18 @@ class _EhBridgePageState extends State<EhBridgePage> {
                   TextField(
                     controller: modalUrlCtrl,
                     keyboardType: TextInputType.url,
+                    autofocus: true,
                     decoration: InputDecoration(
-                      labelText: 'EH-Bridge 地址',
-                      hintText: 'http://192.168.1.100:8787',
+                      labelText: 'EH-Bridge 局域网地址',
+                      hintText: '例如 192.168.1.100:8787',
                       prefixIcon: const Icon(Icons.dns_outlined),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: modalTokenCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'API Token（如有鉴权）',
-                      hintText: '例如 eh2026',
-                      prefixIcon: const Icon(Icons.key_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
+                    onSubmitted: (_) async {
+                      if (saving) return;
+                      await ehBridgeSetting.saveConfig(url: modalUrlCtrl.text);
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
                   ),
                   if (statusText != null) ...[
                     const SizedBox(height: 10),
@@ -225,15 +216,12 @@ class _EhBridgePageState extends State<EhBridgePage> {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          icon: const Icon(Icons.wifi_find, size: 18),
-                          label: const Text('仅保存'),
+                          icon: const Icon(Icons.save_outlined, size: 18),
+                          label: const Text('直接保存'),
                           onPressed: saving
                               ? null
                               : () async {
-                                  await ehBridgeSetting.saveConfig(
-                                    url: modalUrlCtrl.text,
-                                    token: modalTokenCtrl.text,
-                                  );
+                                  await ehBridgeSetting.saveConfig(url: modalUrlCtrl.text);
                                   if (ctx.mounted) Navigator.of(ctx).pop();
                                 },
                         ),
@@ -245,7 +233,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
                           icon: saving
                               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                               : const Icon(Icons.check_circle_outline, size: 18),
-                          label: Text(saving ? '正在测试...' : '测试连接并保存'),
+                          label: Text(saving ? '正在连接...' : '连接并保存'),
                           onPressed: saving
                               ? null
                               : () async {
@@ -254,14 +242,8 @@ class _EhBridgePageState extends State<EhBridgePage> {
                                     statusText = null;
                                   });
                                   try {
-                                    await ehBridgeRequest.checkHealth(
-                                      baseUrl: modalUrlCtrl.text,
-                                      apiToken: modalTokenCtrl.text,
-                                    );
-                                    await ehBridgeSetting.saveConfig(
-                                      url: modalUrlCtrl.text,
-                                      token: modalTokenCtrl.text,
-                                    );
+                                    await ehBridgeRequest.checkHealth(baseUrl: modalUrlCtrl.text);
+                                    await ehBridgeSetting.saveConfig(url: modalUrlCtrl.text);
                                     setSheetState(() {
                                       statusOk = true;
                                       statusText = '连接成功！';
@@ -289,7 +271,6 @@ class _EhBridgePageState extends State<EhBridgePage> {
     );
 
     modalUrlCtrl.dispose();
-    modalTokenCtrl.dispose();
   }
 
   Widget _buildWelcomeSetup(BuildContext context) {
@@ -330,7 +311,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '配置一次 NAS 上的 EH-Bridge 地址后，即可在此管理收藏作者、去重作品列表、115 云缓存与 AI 追更，并在画廊详情页一键推送作者。',
+                    '只需填写一次局域网 NAS 上的 EH-Bridge 地址（无需密码或 Token），即可直接进入作者漫画库并在画廊页一键推送作者。',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant, height: 1.45),
                   ),
@@ -339,21 +320,16 @@ class _EhBridgePageState extends State<EhBridgePage> {
                     controller: _urlCtrl,
                     keyboardType: TextInputType.url,
                     decoration: InputDecoration(
-                      labelText: 'EH-Bridge 服务器地址',
-                      hintText: 'http://192.168.1.100:8787',
+                      labelText: 'EH-Bridge 地址',
+                      hintText: '例如 192.168.1.100:8787',
                       prefixIcon: const Icon(Icons.dns_outlined),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _tokenCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'API Token（可选）',
-                      hintText: '如有设置鉴权密钥请填写',
-                      prefixIcon: const Icon(Icons.key_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
+                    onSubmitted: (_) {
+                      if (!_testing) {
+                        _saveAndConnect(url: _urlCtrl.text);
+                      }
+                    },
                   ),
                   const SizedBox(height: 18),
                   SizedBox(
@@ -363,10 +339,8 @@ class _EhBridgePageState extends State<EhBridgePage> {
                       icon: _testing
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.rocket_launch_outlined),
-                      label: Text(_testing ? '正在验证连接...' : '连接并进入 EH-Bridge'),
-                      onPressed: _testing
-                          ? null
-                          : () => _saveAndConnect(url: _urlCtrl.text, token: _tokenCtrl.text),
+                      label: Text(_testing ? '正在连接...' : '直接进入 EH-Bridge'),
+                      onPressed: _testing ? null : () => _saveAndConnect(url: _urlCtrl.text),
                     ),
                   ),
                 ],
@@ -459,7 +433,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
                 onPressed: _initOrReloadWebView,
               ),
             IconButton(
-              tooltip: '服务器设置',
+              tooltip: '修改地址',
               icon: const Icon(Icons.tune_rounded, size: 21),
               onPressed: _openConfigSheet,
             ),

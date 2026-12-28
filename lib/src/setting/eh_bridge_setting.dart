@@ -72,12 +72,23 @@ class EhBridgeSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
 
   Future<void> saveConfig({
     required String url,
-    required String token,
+    String token = '',
     bool? autoCache,
   }) async {
-    log.debug('saveEhBridgeConfig: url=$url, hasToken=${token.isNotEmpty}');
-    serverUrl.value = url.trim();
-    apiToken.value = token.trim();
+    String cleanUrl = url.trim();
+    String cleanToken = token.trim();
+    if (cleanUrl.isNotEmpty) {
+      final String parseCandidate =
+          (cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://')) ? cleanUrl : 'http://$cleanUrl';
+      final Uri? parsed = Uri.tryParse(parseCandidate);
+      if (parsed != null && parsed.queryParameters['token']?.trim().isNotEmpty == true) {
+        cleanToken = parsed.queryParameters['token']!.trim();
+        cleanUrl = '${parsed.scheme}://${parsed.authority}${parsed.path}';
+      }
+    }
+    log.debug('saveEhBridgeConfig: url=$cleanUrl, hasToken=${cleanToken.isNotEmpty}');
+    serverUrl.value = cleanUrl;
+    apiToken.value = cleanToken;
     if (autoCache != null) {
       autoCache115.value = autoCache;
     }

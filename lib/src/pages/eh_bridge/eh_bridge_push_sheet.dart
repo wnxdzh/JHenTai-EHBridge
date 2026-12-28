@@ -127,7 +127,6 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
   bool _isError = false;
 
   late final TextEditingController _urlCtrl;
-  late final TextEditingController _tokenCtrl;
   bool _editingServer = false;
 
   @override
@@ -135,14 +134,12 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
     super.initState();
     _selectedIdx = 0;
     _urlCtrl = TextEditingController(text: ehBridgeSetting.serverUrl.value);
-    _tokenCtrl = TextEditingController(text: ehBridgeSetting.apiToken.value);
     _editingServer = !ehBridgeSetting.isConfigured;
   }
 
   @override
   void dispose() {
     _urlCtrl.dispose();
-    _tokenCtrl.dispose();
     super.dispose();
   }
 
@@ -150,18 +147,18 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
     if (_urlCtrl.text.trim().isEmpty) {
       setState(() {
         _isError = true;
-        _statusMsg = '请先填写 EH-Bridge 服务器地址';
+        _statusMsg = '请先填写 EH-Bridge 地址';
       });
       return;
     }
     setState(() {
       _busy = true;
-      _statusMsg = '正在验证 EH-Bridge 连接...';
+      _statusMsg = '正在连接 EH-Bridge...';
       _isError = false;
     });
     try {
-      await ehBridgeRequest.checkHealth(baseUrl: _urlCtrl.text, apiToken: _tokenCtrl.text);
-      await ehBridgeSetting.saveConfig(url: _urlCtrl.text, token: _tokenCtrl.text);
+      await ehBridgeRequest.checkHealth(baseUrl: _urlCtrl.text);
+      await ehBridgeSetting.saveConfig(url: _urlCtrl.text);
       setState(() {
         _editingServer = false;
         _statusMsg = '✅ 连接成功，现在可以一键推送作者了';
@@ -359,21 +356,14 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
               controller: _urlCtrl,
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
-                labelText: 'EH-Bridge 服务器地址',
-                hintText: 'http://192.168.1.100:8787',
+                labelText: 'EH-Bridge 地址',
+                hintText: '例如 192.168.1.100:8787',
                 prefixIcon: const Icon(Icons.dns_outlined),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _tokenCtrl,
-              decoration: InputDecoration(
-                labelText: 'API Token（可选）',
-                hintText: '例如 eh2026',
-                prefixIcon: const Icon(Icons.key_outlined),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
+              onSubmitted: (_) {
+                if (!_busy) _saveInlineConfig();
+              },
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -381,7 +371,7 @@ class _EhBridgePushSheetBodyState extends State<_EhBridgePushSheetBody> {
               height: 44,
               child: FilledButton(
                 onPressed: _busy ? null : _saveInlineConfig,
-                child: Text(_busy ? '验证连接中...' : '保存并验证服务器'),
+                child: Text(_busy ? '连接中...' : '保存并连接'),
               ),
             ),
           ] else ...[
