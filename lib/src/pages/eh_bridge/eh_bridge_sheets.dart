@@ -1017,3 +1017,310 @@ Future<bool> showEhBridgeLinksSheet(
   labelCtrl.dispose();
   return saved;
 }
+
+/// 6. Interactive AI Library Assistant Sheet (tell AI your requirements & run actions safely).
+Future<bool> showEhBridgeAiChatSheet(
+  BuildContext context, {
+  String authorId = '',
+  String authorName = '',
+  VoidCallback? onMutated,
+}) async {
+  final List<Map<String, dynamic>> history = [];
+  final TextEditingController inputCtrl = TextEditingController();
+  final ScrollController listCtrl = ScrollController();
+  bool sending = false;
+  bool autoExec = true;
+  bool anyMutated = false;
+
+  Future<void> sendMessage(StateSetter setState, String raw) async {
+    final String msg = raw.trim();
+    if (msg.isEmpty || sending) return;
+    inputCtrl.clear();
+    setState(() {
+      sending = true;
+      history.add({'role': 'user', 'content': msg});
+    });
+    try {
+      final List<Map<String, String>> apiMsgs = history
+          .map((e) => {'role': (e['role'] ?? 'user').toString(), 'content': (e['content'] ?? '').toString()})
+          .toList();
+      final Map<String, dynamic> res = await ehBridgeRequest.aiChat(
+        messages: apiMsgs,
+        authorId: authorId,
+        autoExecute: autoExec,
+      );
+      if (res['mutated'] == true) {
+        anyMutated = true;
+        onMutated?.call();
+      }
+      setState(() {
+        history.add({
+          'role': 'assistant',
+          'content': (res['reply'] ?? '').toString(),
+          'executed': (res['executed'] as List?) ?? const [],
+          'pending_actions': (res['pending_actions'] as List?) ?? const [],
+        });
+      });
+    } catch (e) {
+      setState(() {
+        history.add({'role': 'assistant', 'content': '⚠️ AI 请求失败：$e'});
+      });
+    } finally {
+      setState(() => sending = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (listCtrl.hasClients) {
+          listCtrl.animateTo(
+            listCtrl.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
+  }
+
+  final List<String> presets = authorId.isNotEmpty
+      ? [
+          '结合图像哈希结果，帮我检查这位作者有没有重复本子或误合集',
+          '帮我把这位作者跑一遍 AI 深度去重与 1+2 系列划分',
+          '找出这位作者还没缓存的中文无修正作品，值得的帮我推 115',
+          '把 AI 追更偏好设为只追更中文＋无修正',
+        ]
+      : [
+          '帮我看看有哪些高评分作者还有没缓存的中文无修正新作',
+          '把 AI 追更默认偏好改成：只追更中文＋无修正，分析完自动推 115',
+          '对比一下我收藏的作者并推荐最值得先看的本子',
+        ];
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          final bool dark = AppleGlass.isDark(ctx);
+          final double h = MediaQuery.sizeOf(ctx).height * 0.80;
+          final double bottomPad = MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom;
+
+          return Container(
+            height: h,
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xFF10141E) : const Color(0xFFF6F8FC),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border.all(color: AppleGlass.border(ctx), width: 0.8),
+            ),
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad + 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(999)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(CupertinoIcons.sparkles, size: 18, color: Color(0xFF8B5CF6)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '与 AI 对话提需求',
+                            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: AppleGlass.primaryText(ctx)),
+                          ),
+                          Text(
+                            authorId.isNotEmpty ? '聚焦作者：${authorName.isNotEmpty ? authorName : authorId}' : '跨全部作者库对话与指令控制',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: AppleGlass.secondaryText(ctx)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      color: autoExec ? const Color(0xFF10B981).withValues(alpha: dark ? 0.25 : 0.14) : null,
+                      onTap: () => setState(() => autoExec = !autoExec),
+                      child: Text(
+                        autoExec ? '自动执行: 开' : '仅建议',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: autoExec ? const Color(0xFF10B981) : AppleGlass.secondaryText(ctx),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => Navigator.of(ctx).pop(),
+                      child: Icon(CupertinoIcons.xmark, size: 18, color: AppleGlass.secondaryText(ctx)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: presets.map((String p) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: AppleGlassPill(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+                          onTap: () => sendMessage(setState, p),
+                          child: Text(p, style: TextStyle(fontSize: 11.5, color: AppleGlass.primaryText(ctx))),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: history.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Text(
+                              '直接告诉我你想查的本子、重复图片排查、评分筛选或追更设置；\n打开“自动执行”后，AI 还能直接帮你跑去重、改设置和推 115。',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12.5, height: 1.5, color: AppleGlass.secondaryText(ctx)),
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: listCtrl,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: history.length,
+                          itemBuilder: (_, int i) {
+                            final Map<String, dynamic> m = history[i];
+                            final bool isUser = m['role'] == 'user';
+                            final List executed = (m['executed'] as List?) ?? const [];
+                            final List pending = (m['pending_actions'] as List?) ?? const [];
+                            return Align(
+                              alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                              child: Container(
+                                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(ctx).width * 0.78),
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: isUser
+                                      ? AppleGlass.accent(ctx).withValues(alpha: dark ? 0.34 : 0.14)
+                                      : (dark ? Colors.white.withValues(alpha: 0.08) : Colors.white),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isUser ? AppleGlass.accent(ctx).withValues(alpha: 0.45) : AppleGlass.border(ctx),
+                                    width: 0.7,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      (m['content'] ?? '').toString(),
+                                      style: TextStyle(fontSize: 13.5, height: 1.45, color: AppleGlass.primaryText(ctx)),
+                                    ),
+                                    if (executed.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 5,
+                                        runSpacing: 4,
+                                        children: executed.whereType<Map>().map((ex) {
+                                          final bool ok = ex['ok'] == true;
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: (ok ? const Color(0xFF10B981) : CupertinoColors.systemRed).withValues(alpha: 0.18),
+                                              borderRadius: BorderRadius.circular(7),
+                                            ),
+                                            child: Text(
+                                              '${ok ? '✅' : '⚠️'} ${ex['type']}: ${ex['summary'] ?? ''}',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: ok ? const Color(0xFF10B981) : CupertinoColors.systemRed,
+                                              ),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ],
+                                    if (pending.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        children: pending.whereType<Map>().where((p) => p['type'] == 'delete_gallery' && p['gid'] != null).map((p) {
+                                          final int dgid = int.tryParse('${p['gid']}') ?? 0;
+                                          return AppleGlassPill(
+                                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                            color: CupertinoColors.systemRed,
+                                            borderColor: Colors.transparent,
+                                            onTap: dgid <= 0
+                                                ? null
+                                                : () async {
+                                                    await ehBridgeRequest.deleteGallery(dgid, deleteFiles: true);
+                                                    anyMutated = true;
+                                                    onMutated?.call();
+                                                    toast('已整部删除 GID $dgid');
+                                                  },
+                                            child: Text(
+                                              '🗑️ 确认删除 GID $dgid',
+                                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CupertinoTextField(
+                        controller: inputCtrl,
+                        placeholder: '告诉 AI 你的需求...',
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        style: TextStyle(color: AppleGlass.primaryText(ctx), fontSize: 13.5),
+                        placeholderStyle: TextStyle(color: AppleGlass.secondaryText(ctx), fontSize: 13),
+                        decoration: BoxDecoration(
+                          color: dark ? Colors.white.withValues(alpha: 0.08) : Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppleGlass.border(ctx), width: 0.7),
+                        ),
+                        onSubmitted: (String v) => sendMessage(setState, v),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      color: const Color(0xFF8B5CF6),
+                      borderColor: Colors.transparent,
+                      onTap: sending ? null : () => sendMessage(setState, inputCtrl.text),
+                      child: sending
+                          ? const CupertinoActivityIndicator(radius: 8, color: Colors.white)
+                          : const Text('发送', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  inputCtrl.dispose();
+  listCtrl.dispose();
+  return anyMutated;
+}

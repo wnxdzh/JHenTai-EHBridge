@@ -33,6 +33,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
   String? _busyMessage;
   String? _error;
   String _sortMode = 'rating'; // rating | updated | cached
+  String _ratingFilter = 'all'; // all | gte4 | gt4 | gte3 | rated | unrated
 
   final TextEditingController _welcomeUrlCtrl = TextEditingController();
   bool _connectingWelcome = false;
@@ -109,7 +110,23 @@ class _EhBridgePageState extends State<EhBridgePage> {
   }
 
   List<Map<String, dynamic>> get _sortedAuthors {
-    final List<Map<String, dynamic>> copy = List.of(_authors);
+    final List<Map<String, dynamic>> copy = _authors.where((a) {
+      final int r = int.tryParse('${a['rating'] ?? 0}') ?? 0;
+      switch (_ratingFilter) {
+        case 'gte4':
+          return r >= 4;
+        case 'gt4':
+          return r > 4;
+        case 'gte3':
+          return r >= 3;
+        case 'rated':
+          return r > 0;
+        case 'unrated':
+          return r == 0;
+        default:
+          return true;
+      }
+    }).toList();
     if (_sortMode == 'cached') {
       copy.sort((a, b) {
         final int ac = int.tryParse('${((a['stats'] as Map?) ?? {})['cached'] ?? 0}') ?? 0;
@@ -280,6 +297,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
 
     return Obx(() {
       final bool configured = ehBridgeSetting.isConfigured;
+      final bool dark = AppleGlass.isDark(context);
 
       return Scaffold(
         backgroundColor: Colors.transparent,
@@ -351,8 +369,26 @@ class _EhBridgePageState extends State<EhBridgePage> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
               ],
+              AppleGlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                color: const Color(0xFF8B5CF6).withValues(alpha: dark ? 0.25 : 0.14),
+                borderColor: const Color(0xFF8B5CF6).withValues(alpha: 0.42),
+                onTap: () => showEhBridgeAiChatSheet(
+                  context,
+                  onMutated: () => _loadAuthors(silent: true),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(CupertinoIcons.sparkles, size: 12, color: Color(0xFFA855F7)),
+                    SizedBox(width: 3),
+                    Text('AI', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFA855F7))),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
               AppleGlassCircleButton(
                 icon: CupertinoIcons.refresh,
                 tooltip: '刷新',
@@ -420,11 +456,58 @@ class _EhBridgePageState extends State<EhBridgePage> {
   }
 
   Widget _buildAuthorWall(BuildContext context, double topPad, double bottomPad) {
+    final List<Map<String, dynamic>> visible = _sortedAuthors;
+    final bool dark = AppleGlass.isDark(context);
+    final Color accent = AppleGlass.accent(context);
+
+    Widget rateChip(String key, String label) {
+      final bool active = _ratingFilter == key;
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: AppleGlassPill(
+          padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 5.5),
+          color: active ? const Color(0xFFF59E0B).withValues(alpha: dark ? 0.28 : 0.16) : null,
+          borderColor: active ? const Color(0xFFF59E0B).withValues(alpha: 0.5) : null,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _ratingFilter = key);
+          },
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: active ? (dark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)) : AppleGlass.secondaryText(context),
+            ),
+          ),
+        ),
+      );
+    }
+
     return CustomScrollView(
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       slivers: [
         SliverToBoxAdapter(child: SizedBox(height: topPad + kToolbarHeight + 10)),
         CupertinoSliverRefreshControl(onRefresh: () => _loadAuthors(silent: true)),
+        if (_authors.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    rateChip('all', '全部 (${_authors.length})'),
+                    rateChip('gte4', '★ ≥ 4星'),
+                    rateChip('gt4', '★ 仅 5星'),
+                    rateChip('gte3', '★ ≥ 3星'),
+                    rateChip('rated', '已评分'),
+                    rateChip('unrated', '未评分'),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (_authors.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -463,6 +546,25 @@ class _EhBridgePageState extends State<EhBridgePage> {
               ),
             ),
           )
+        else if (visible.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('当前评分筛选下暂无作者', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context))),
+                  const SizedBox(height: 10),
+                  AppleGlassPill(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    color: accent.withValues(alpha: 0.16),
+                    onTap: () => setState(() => _ratingFilter = 'all'),
+                    child: Text('显示全部作者', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: accent)),
+                  ),
+                ],
+              ),
+            ),
+          )
         else
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -474,8 +576,8 @@ class _EhBridgePageState extends State<EhBridgePage> {
                 childAspectRatio: 0.67,
               ),
               delegate: SliverChildBuilderDelegate(
-                (BuildContext ctx, int idx) => _buildAuthorPosterCard(ctx, _sortedAuthors[idx]),
-                childCount: _authors.length,
+                (BuildContext ctx, int idx) => _buildAuthorPosterCard(ctx, visible[idx]),
+                childCount: visible.length,
               ),
             ),
           ),

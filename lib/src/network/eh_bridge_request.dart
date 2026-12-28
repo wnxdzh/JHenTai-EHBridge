@@ -304,6 +304,21 @@ class EhBridgeRequest {
     return _get('/api/reader/catalog');
   }
 
+  Future<Map<String, dynamic>> aiChat({
+    required List<Map<String, String>> messages,
+    String authorId = '',
+    bool autoExecute = true,
+  }) {
+    return _post(
+      '/api/ai/chat',
+      data: {
+        'messages': messages,
+        'author_id': authorId,
+        'auto_execute': autoExecute,
+      },
+    );
+  }
+
   // ---------- Library / Cache Scans & Settings ----------
   Future<Map<String, dynamic>> scanCacheDir({bool refreshMount = true}) {
     return _post('/api/cache-dir/scan?refresh_mount=$refreshMount');

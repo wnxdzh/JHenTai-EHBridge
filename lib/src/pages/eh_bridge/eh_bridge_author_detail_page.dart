@@ -363,6 +363,18 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
       subtitle: widget.authorId,
       actions: [
         AppleGlassSheetAction(
+          icon: CupertinoIcons.sparkles,
+          title: '与 AI 对话（直接提需求）',
+          subtitle: '让 AI 排查重复哈希、改追更偏好或直接执行推 115',
+          iconColor: const Color(0xFF8B5CF6),
+          onTap: () => showEhBridgeAiChatSheet(
+            context,
+            authorId: widget.authorId,
+            authorName: displayName,
+            onMutated: () => _loadWorks(silent: true),
+          ),
+        ),
+        AppleGlassSheetAction(
           icon: CupertinoIcons.bolt_fill,
           title: '一键下载中文无修正（选最大版）',
           subtitle: '筛选全部中文 + 无修正作品，同名重复只取最大体积',
@@ -1004,30 +1016,101 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                 ),
               ],
 
-              // Official Websites & Genuine Store Searches (hidden by default; expandable via subtle toggle)
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  AppleGlassPill(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                    onTap: () => setState(() => _showOfficialTools = !_showOfficialTools),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _showOfficialTools ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
-                          size: 11.5,
-                          color: AppleGlass.secondaryText(context),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          _showOfficialTools ? '收起官方主页与检索' : '官方与正版检索',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: AppleGlass.secondaryText(context)),
-                        ),
-                      ],
+              // Directly visible AI Quick Action Row + Hidden-by-default Official Tools Toggle
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 5.5),
+                      color: const Color(0xFF8B5CF6).withValues(alpha: dark ? 0.28 : 0.14),
+                      borderColor: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
+                      onTap: () => _runBusy('AI 正在对比图像哈希并整理 1+2 系列合集...', () async {
+                        final Map<String, dynamic> r = await ehBridgeRequest.runAuthorAiDedup(widget.authorId);
+                        toast((r['summary'] ?? 'AI 去重整理完成').toString());
+                        await _loadWorks(silent: true);
+                      }),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(CupertinoIcons.wand_stars, size: 12.5, color: Color(0xFFA855F7)),
+                          SizedBox(width: 4),
+                          Text('AI 哈希去重', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFC084FC))),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 7),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 5.5),
+                      color: const Color(0xFFAF52DE).withValues(alpha: dark ? 0.24 : 0.12),
+                      borderColor: const Color(0xFFAF52DE).withValues(alpha: 0.40),
+                      onTap: () => _runBusy('AI 正在按追更偏好同步并分析新作...', () async {
+                        final Map<String, dynamic> r = await ehBridgeRequest.runAuthorAiCheck(widget.authorId);
+                        final int pushed = int.tryParse('${r['pushed_count'] ?? 0}') ?? 0;
+                        toast(pushed > 0 ? 'AI 追更完成：已自推 $pushed 部到 115' : 'AI 追更分析完成');
+                        await _loadWorks(silent: true);
+                      }),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(CupertinoIcons.sparkles, size: 12.5, color: Color(0xFFC084FC)),
+                          SizedBox(width: 4),
+                          Text('AI 一键追更', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFC084FC))),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 5.5),
+                      color: const Color(0xFF0A84FF).withValues(alpha: dark ? 0.24 : 0.12),
+                      borderColor: const Color(0xFF0A84FF).withValues(alpha: 0.42),
+                      onTap: () => showEhBridgeAiChatSheet(
+                        context,
+                        authorId: widget.authorId,
+                        authorName: (author['alias'] ?? '').toString().isNotEmpty
+                            ? author['alias'].toString()
+                            : (author['name'] ?? widget.authorId).toString(),
+                        onMutated: () => _loadWorks(silent: true),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(CupertinoIcons.sparkles, size: 12.5, color: dark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB)),
+                          const SizedBox(width: 4),
+                          Text(
+                            'AI 对话',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: dark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    AppleGlassPill(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+                      onTap: () => setState(() => _showOfficialTools = !_showOfficialTools),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _showOfficialTools ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+                            size: 11.5,
+                            color: AppleGlass.secondaryText(context),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _showOfficialTools ? '收起官方检索' : '官方检索',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: AppleGlass.secondaryText(context)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
               if (_showOfficialTools) ...[
                 const SizedBox(height: 10),
