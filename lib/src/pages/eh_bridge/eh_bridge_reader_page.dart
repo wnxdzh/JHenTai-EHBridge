@@ -1,6 +1,8 @@
-/// Native full-screen Apple Photos/Books style manga reader for cached EH-Bridge works
-/// - Long press center of screen triggers Taptic haptic & enters 3-column miniature page manager
-/// - Supports permanent deletion of ad/spam pages from local NAS disk
+/// Native low-heat Apple Photos/Books style manga reader for cached EH-Bridge works
+/// - Both strip (条漫) & paged (翻页) modes display synchronized top + bottom HUD toolbars
+/// - Dragging the bottom scrubber displays a live 5-page nearby thumbnail preview strip
+/// - Eliminates BackdropFilter GPU passes & uses ValueNotifier so scrolling never rebuilds trees
+/// - Long press center of screen triggers Taptic haptic & enters 3-column thumbnail manager
 /// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
@@ -14,11 +16,13 @@ class _ReaderPageItem {
   final String name;
   final String relPath;
   final String url;
+  final String thumbUrl;
 
   const _ReaderPageItem({
     required this.name,
     required this.relPath,
     required this.url,
+    required this.thumbUrl,
   });
 }
 
@@ -39,6 +43,9 @@ class EhBridgeReaderPage extends StatefulWidget {
 }
 
 class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
+  static const Color _hudFill = Color(0xE8141822);
+  static const Color _hudBorder = Color(0x26FFFFFF);
+
   bool _loading = true;
   bool _deleting = false;
   String? _error;
@@ -49,8 +56,13 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   bool _showHud = true;
   bool _manageMode = false;
   bool _modified = false;
-  int _currentIndex = 0;
 
+  /// Reactive page index — avoids calling setState() during scroll/swipe frames (saves battery & thermal).
+  final ValueNotifier<int> _currentPageNotifier = ValueNotifier<int>(0);
+  /// Non-null while user drags the bottom progress slider; drives the nearby-page thumbnail strip.
+  final ValueNotifier<int?> _scrubPageNotifier = ValueNotifier<int?>(null);
+
+  DateTime _ignoreScrollSyncUntil = DateTime.fromMillisecondsSinceEpoch(0);
   final Set<String> _selectedRelPaths = {};
   final ScrollController _scrollCtrl = ScrollController();
   late final ExtendedPageController _pageCtrl;
@@ -66,6 +78,8 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
 
   @override
   void dispose() {
+    _currentPageNotifier.dispose();
+    _scrubPageNotifier.dispose();
     _scrollCtrl.dispose();
     _pageCtrl.dispose();
     super.dispose();
@@ -79,14 +93,22 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
       final String name = (e['name'] ?? '').toString();
       final String rel = (e['rel_path'] ?? name).toString();
       if (url.isNotEmpty && rel.isNotEmpty) {
-        items.add(_ReaderPageItem(name: name, relPath: rel, url: url));
+        final String sep = url.contains('?') ? '&' : '?';
+        items.add(
+          _ReaderPageItem(
+            name: name,
+            relPath: rel,
+            url: url,
+            thumbUrl: '$url${sep}w=260',
+          ),
+        );
       }
     }
     _pages = items;
     if (_pages.isEmpty) {
-      _currentIndex = 0;
-    } else if (_currentIndex >= _pages.length) {
-      _currentIndex = _pages.length - 1;
+      _currentPageNotifier.value = 0;
+    } else if (_currentPageNotifier.value >= _pages.length) {
+      _currentPageNotifier.value = _pages.length - 1;
     }
   }
 
@@ -147,7 +169,6 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
     final Size sz = MediaQuery.sizeOf(context);
     final double nx = details.globalPosition.dx / sz.width;
     final double ny = details.globalPosition.dy / sz.height;
-    // Middle zone (avoid accidental triggers on outer 15% edge zones)
     if (nx >= 0.14 && nx <= 0.86 && ny >= 0.12 && ny <= 0.88) {
       _enterManageMode(fromLongPress: true);
     }
@@ -155,18 +176,47 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
 
   void _toggleMode() {
     HapticFeedback.selectionClick();
+    final int targetIdx = _currentPageNotifier.value.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
     setState(() => _verticalMode = !_verticalMode);
-    if (!_verticalMode && _pageCtrl.hasClients) {
-      _pageCtrl.jumpToPage(_currentIndex);
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_verticalMode && _pageCtrl.hasClients) {
+        _pageCtrl.jumpToPage(targetIdx);
+      } else if (_verticalMode && _scrollCtrl.hasClients && _pages.length > 1) {
+        _jumpVerticalToFraction(targetIdx);
+      }
+    });
+  }
+
+  void _jumpVerticalToFraction(int targetIdx) {
+    if (!_scrollCtrl.hasClients || _pages.length <= 1) return;
+    final double maxExt = _scrollCtrl.position.maxScrollExtent;
+    if (maxExt <= 0) return;
+    final double frac = targetIdx / (_pages.length - 1);
+    _ignoreScrollSyncUntil = DateTime.now().add(const Duration(milliseconds: 220));
+    _scrollCtrl.jumpTo((frac * maxExt).clamp(0.0, maxExt));
+    _currentPageNotifier.value = targetIdx;
+    // Refine slightly after dynamic variable-height images settle around jump target
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_verticalMode || !_scrollCtrl.hasClients) return;
+      final double newMax = _scrollCtrl.position.maxScrollExtent;
+      if (newMax > 0 && (newMax - maxExt).abs() > 120) {
+        _ignoreScrollSyncUntil = DateTime.now().add(const Duration(milliseconds: 160));
+        _scrollCtrl.jumpTo((frac * newMax).clamp(0.0, newMax));
+      }
+    });
   }
 
   void _jumpToPage(int idx) {
     if (_pages.isEmpty) return;
     final int clamped = idx.clamp(0, _pages.length - 1);
-    setState(() => _currentIndex = clamped);
-    if (!_verticalMode && _pageCtrl.hasClients) {
-      _pageCtrl.jumpToPage(clamped);
+    _currentPageNotifier.value = clamped;
+    if (!_verticalMode) {
+      if (_pageCtrl.hasClients) {
+        _pageCtrl.jumpToPage(clamped);
+      }
+    } else {
+      _jumpVerticalToFraction(clamped);
     }
   }
 
@@ -209,7 +259,7 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
       builder: (BuildContext ctx) => GestureDetector(
         onTap: () => Navigator.of(ctx).pop(),
         child: Container(
-          color: Colors.black.withValues(alpha: 0.92),
+          color: Colors.black.withValues(alpha: 0.94),
           child: SafeArea(
             child: Stack(
               fit: StackFit.expand,
@@ -229,7 +279,7 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       AppleGlassPill(
-                        color: Colors.black.withValues(alpha: 0.65),
+                        color: Colors.black.withValues(alpha: 0.72),
                         child: Text(
                           '第 ${index + 1} 页 · ${item.name}',
                           style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
@@ -305,10 +355,22 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
     }
   }
 
+  BoxDecoration _hudDecoration(double radius) {
+    return BoxDecoration(
+      color: _hudFill,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: _hudBorder, width: 0.7),
+      boxShadow: const [
+        BoxShadow(color: Color(0x55000000), blurRadius: 16, offset: Offset(0, 6)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final double topPad = MediaQuery.paddingOf(context).top;
     final double bottomPad = MediaQuery.paddingOf(context).bottom;
+    final double bottomDockBottom = bottomPad > 0 ? bottomPad + 8 : 16;
 
     return PopScope(
       canPop: !_manageMode,
@@ -358,18 +420,16 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
                   child: _verticalMode ? _buildVerticalReader() : _buildHorizontalReader(),
                 ),
 
-              // Normal Reading Floating Liquid Glass Top HUD
+              // Top HUD Bar (shown in BOTH strip & page modes, zero BackdropFilter thermal cost)
               if (!_manageMode)
                 AnimatedPositioned(
-                  duration: const Duration(milliseconds: 240),
+                  duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
-                  top: _showHud ? topPad + 8 : -(topPad + 90),
+                  top: _showHud ? topPad + 8 : -(topPad + 96),
                   left: 14,
                   right: 14,
-                  child: AppleGlassSurface(
-                    borderRadius: 22,
-                    blur: 26,
-                    tintColor: const Color(0xFF141822).withValues(alpha: 0.72),
+                  child: Container(
+                    decoration: _hudDecoration(20),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     child: Row(
                       children: [
@@ -398,9 +458,14 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
                                 ),
                               ),
                               if (_pages.isNotEmpty)
-                                Text(
-                                  '第 ${_currentIndex + 1} / ${_pages.length} 页 · 长按屏幕中间删页',
-                                  style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11),
+                                ValueListenableBuilder<int>(
+                                  valueListenable: _currentPageNotifier,
+                                  builder: (_, int cur, __) {
+                                    return Text(
+                                      '第 ${cur + 1} / ${_pages.length} 页 · 长按中间删页',
+                                      style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11),
+                                    );
+                                  },
                                 ),
                             ],
                           ),
@@ -443,53 +508,227 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
                   ),
                 ),
 
-              // Normal Horizontal Reading Bottom Scrubber
-              if (!_manageMode && _pages.length > 1 && !_verticalMode)
+              // Nearby-Page Live Thumbnail Preview Strip (floats above bottom bar while scrubbing slider)
+              if (!_manageMode && _pages.length > 1)
+                ValueListenableBuilder<int?>(
+                  valueListenable: _scrubPageNotifier,
+                  builder: (_, int? scrubIdx, __) {
+                    if (scrubIdx == null || !_showHud) {
+                      return const SizedBox.shrink();
+                    }
+                    final List<int> nearby = [];
+                    for (int offset = -2; offset <= 2; offset++) {
+                      final int candidate = scrubIdx + offset;
+                      if (candidate >= 0 && candidate < _pages.length) {
+                        nearby.add(candidate);
+                      }
+                    }
+                    return Positioned(
+                      bottom: bottomDockBottom + 80,
+                      left: 14,
+                      right: 14,
+                      child: Container(
+                        decoration: _hudDecoration(18),
+                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '附近页面预览',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  '松手跳转 第 ${scrubIdx + 1} / ${_pages.length} 页',
+                                  style: const TextStyle(
+                                    color: Color(0xFF60A5FA),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              height: 98,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: nearby.map((int pIdx) {
+                                  final bool isTarget = pIdx == scrubIdx;
+                                  final _ReaderPageItem item = _pages[pIdx];
+                                  return Expanded(
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        _scrubPageNotifier.value = null;
+                                        _jumpToPage(pIdx);
+                                      },
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(horizontal: isTarget ? 3 : 4, vertical: isTarget ? 0 : 6),
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(9),
+                                            border: Border.all(
+                                              color: isTarget ? const Color(0xFF0A84FF) : Colors.white.withValues(alpha: 0.2),
+                                              width: isTarget ? 2.2 : 0.7,
+                                            ),
+                                            color: const Color(0xFF0B0E14),
+                                          ),
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(7),
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                ExtendedImage.network(
+                                                  item.thumbUrl,
+                                                  cache: true,
+                                                  fit: BoxFit.cover,
+                                                  clearMemoryCacheWhenDispose: true,
+                                                ),
+                                                Positioned(
+                                                  bottom: 3,
+                                                  left: 0,
+                                                  right: 0,
+                                                  child: Center(
+                                                    child: Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                      decoration: BoxDecoration(
+                                                        color: isTarget ? const Color(0xFF0A84FF) : Colors.black.withValues(alpha: 0.72),
+                                                        borderRadius: BorderRadius.circular(999),
+                                                      ),
+                                                      child: Text(
+                                                        '${pIdx + 1}',
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 9.5,
+                                                          fontWeight: FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+              // Bottom Scrubber & Menu Bar (available in BOTH Strip 条漫 and Page 翻页 modes!)
+              if (!_manageMode && _pages.length > 1)
                 AnimatedPositioned(
-                  duration: const Duration(milliseconds: 240),
+                  duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
-                  bottom: _showHud ? (bottomPad > 0 ? bottomPad + 8 : 16) : -120,
-                  left: 18,
-                  right: 18,
-                  child: AppleGlassSurface(
-                    borderRadius: 24,
-                    blur: 26,
-                    tintColor: const Color(0xFF141822).withValues(alpha: 0.72),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          '${_currentIndex + 1}',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                        Expanded(
-                          child: SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                              activeTrackColor: const Color(0xFF0A84FF),
-                              inactiveTrackColor: Colors.white.withValues(alpha: 0.22),
-                              thumbColor: Colors.white,
-                            ),
-                            child: Slider(
-                              value: _currentIndex.toDouble(),
-                              min: 0,
-                              max: (_pages.length - 1).toDouble(),
-                              onChanged: (double v) {
-                                final int next = v.round();
-                                if (next != _currentIndex) {
-                                  HapticFeedback.selectionClick();
-                                  _jumpToPage(next);
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${_pages.length}',
-                          style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12),
-                        ),
-                      ],
+                  bottom: _showHud ? bottomDockBottom : -130,
+                  left: 14,
+                  right: 14,
+                  child: Container(
+                    decoration: _hudDecoration(22),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _currentPageNotifier,
+                      builder: (_, int currentIdx, __) {
+                        return ValueListenableBuilder<int?>(
+                          valueListenable: _scrubPageNotifier,
+                          builder: (_, int? scrubIdx, __) {
+                            final int activeVal = (scrubIdx ?? currentIdx).clamp(0, _pages.length - 1);
+                            return Row(
+                              children: [
+                                GestureDetector(
+                                  onTap: activeVal > 0 ? () => _jumpToPage(activeVal - 1) : null,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                    child: Icon(
+                                      CupertinoIcons.chevron_left,
+                                      size: 16,
+                                      color: activeVal > 0 ? Colors.white : Colors.white24,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${activeVal + 1}',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
+                                Expanded(
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 3.5,
+                                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5),
+                                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 15),
+                                      activeTrackColor: const Color(0xFF0A84FF),
+                                      inactiveTrackColor: Colors.white.withValues(alpha: 0.22),
+                                      thumbColor: Colors.white,
+                                    ),
+                                    child: Slider(
+                                      value: activeVal.toDouble(),
+                                      min: 0,
+                                      max: (_pages.length - 1).toDouble(),
+                                      onChangeStart: (double v) {
+                                        HapticFeedback.selectionClick();
+                                        _scrubPageNotifier.value = v.round().clamp(0, _pages.length - 1);
+                                      },
+                                      onChanged: (double v) {
+                                        final int next = v.round().clamp(0, _pages.length - 1);
+                                        if (_scrubPageNotifier.value != next) {
+                                          HapticFeedback.selectionClick();
+                                          _scrubPageNotifier.value = next;
+                                        }
+                                      },
+                                      onChangeEnd: (double v) {
+                                        final int target = v.round().clamp(0, _pages.length - 1);
+                                        _scrubPageNotifier.value = null;
+                                        _jumpToPage(target);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${_pages.length}',
+                                  style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12),
+                                ),
+                                GestureDetector(
+                                  onTap: activeVal < _pages.length - 1 ? () => _jumpToPage(activeVal + 1) : null,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                    child: Icon(
+                                      CupertinoIcons.chevron_right,
+                                      size: 16,
+                                      color: activeVal < _pages.length - 1 ? Colors.white : Colors.white24,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                GestureDetector(
+                                  onTap: () => _enterManageMode(),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(CupertinoIcons.square_grid_3x2, size: 15, color: Colors.white),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -500,7 +739,7 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
     );
   }
 
-  /// 3-column miniature thumbnail manager for trimming ad/junk pages
+  /// 3-column miniature thumbnail manager for trimming ad/junk pages (uses w=260 low-heat thumbnails)
   Widget _buildThreeColumnManageView(BuildContext context, double topPad, double bottomPad) {
     final int selCnt = _selectedRelPaths.length;
 
@@ -520,68 +759,70 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
           itemBuilder: (BuildContext ctx, int idx) {
             final _ReaderPageItem page = _pages[idx];
             final bool selected = _selectedRelPaths.contains(page.relPath);
-            return GestureDetector(
-              onTap: () => _toggleSelectPage(page.relPath),
-              onLongPress: () => _previewSinglePage(page, idx),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: selected ? CupertinoColors.systemRed : Colors.white.withValues(alpha: 0.16),
-                    width: selected ? 2.2 : 0.7,
+            return RepaintBoundary(
+              child: GestureDetector(
+                onTap: () => _toggleSelectPage(page.relPath),
+                onLongPress: () => _previewSinglePage(page, idx),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: selected ? CupertinoColors.systemRed : Colors.white.withValues(alpha: 0.16),
+                      width: selected ? 2.2 : 0.7,
+                    ),
+                    color: const Color(0xFF141822),
                   ),
-                  color: const Color(0xFF141822),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(11),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Opacity(
-                        opacity: selected ? 0.55 : 1.0,
-                        child: ExtendedImage.network(
-                          page.url,
-                          cache: true,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Positioned(
-                        top: 6,
-                        left: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.64),
-                            borderRadius: BorderRadius.circular(999),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(11),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Opacity(
+                          opacity: selected ? 0.55 : 1.0,
+                          child: ExtendedImage.network(
+                            page.thumbUrl,
+                            cache: true,
+                            fit: BoxFit.cover,
+                            clearMemoryCacheWhenDispose: true,
                           ),
-                          child: Text(
-                            'P${idx + 1}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
+                        ),
+                        Positioned(
+                          top: 6,
+                          left: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.68),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'P${idx + 1}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        bottom: 6,
-                        right: 6,
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: selected ? CupertinoColors.systemRed : Colors.black.withValues(alpha: 0.48),
-                            border: Border.all(color: Colors.white, width: 1.5),
+                        Positioned(
+                          bottom: 6,
+                          right: 6,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selected ? CupertinoColors.systemRed : Colors.black.withValues(alpha: 0.52),
+                              border: Border.all(color: Colors.white, width: 1.5),
+                            ),
+                            child: selected
+                                ? const Icon(CupertinoIcons.checkmark, size: 13, color: Colors.white)
+                                : null,
                           ),
-                          child: selected
-                              ? const Icon(CupertinoIcons.checkmark, size: 13, color: Colors.white)
-                              : null,
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -589,15 +830,13 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
           },
         ),
 
-        // Top Frosted Manager Bar
+        // Top Bar
         Positioned(
           top: topPad + 8,
           left: 12,
           right: 12,
-          child: AppleGlassSurface(
-            borderRadius: 22,
-            blur: 26,
-            tintColor: const Color(0xFF161B26).withValues(alpha: 0.80),
+          child: Container(
+            decoration: _hudDecoration(20),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
@@ -637,15 +876,13 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
           ),
         ),
 
-        // Bottom Frosted Delete Action Dock
+        // Bottom Delete Action Dock
         Positioned(
           bottom: bottomPad > 0 ? bottomPad + 10 : 18,
           left: 18,
           right: 18,
-          child: AppleGlassSurface(
-            borderRadius: 24,
-            blur: 28,
-            tintColor: const Color(0xFF161B26).withValues(alpha: 0.82),
+          child: Container(
+            decoration: _hudDecoration(22),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               children: [
@@ -695,12 +932,15 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
   Widget _buildVerticalReader() {
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification n) {
-        if (n is ScrollUpdateNotification && _scrollCtrl.hasClients && _pages.isNotEmpty) {
+        if (n is ScrollUpdateNotification &&
+            _scrollCtrl.hasClients &&
+            _pages.isNotEmpty &&
+            DateTime.now().isAfter(_ignoreScrollSyncUntil)) {
           final double maxExt = _scrollCtrl.position.maxScrollExtent;
           if (maxExt > 0) {
             final int est = ((_scrollCtrl.offset / maxExt) * (_pages.length - 1)).round().clamp(0, _pages.length - 1);
-            if (est != _currentIndex) {
-              setState(() => _currentIndex = est);
+            if (est != _currentPageNotifier.value) {
+              _currentPageNotifier.value = est;
             }
           }
         }
@@ -708,29 +948,33 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
       },
       child: ListView.builder(
         controller: _scrollCtrl,
+        cacheExtent: 1200,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         padding: EdgeInsets.zero,
         itemCount: _pages.length,
         itemBuilder: (BuildContext context, int i) {
-          return ExtendedImage.network(
-            _pages[i].url,
-            cache: true,
-            fit: BoxFit.fitWidth,
-            width: double.infinity,
-            loadStateChanged: (ExtendedImageState st) {
-              if (st.extendedImageLoadState == LoadState.loading) {
-                return SizedBox(
-                  height: 360,
-                  child: Center(
-                    child: Text(
-                      'P${i + 1}',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 22, fontWeight: FontWeight.w700),
+          return RepaintBoundary(
+            child: ExtendedImage.network(
+              _pages[i].url,
+              cache: true,
+              fit: BoxFit.fitWidth,
+              width: double.infinity,
+              clearMemoryCacheWhenDispose: true,
+              loadStateChanged: (ExtendedImageState st) {
+                if (st.extendedImageLoadState == LoadState.loading) {
+                  return SizedBox(
+                    height: 360,
+                    child: Center(
+                      child: Text(
+                        'P${i + 1}',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 22, fontWeight: FontWeight.w700),
+                      ),
                     ),
-                  ),
-                );
-              }
-              return null;
-            },
+                  );
+                }
+                return null;
+              },
+            ),
           );
         },
       ),
@@ -741,12 +985,13 @@ class _EhBridgeReaderPageState extends State<EhBridgeReaderPage> {
     return ExtendedImageGesturePageView.builder(
       controller: _pageCtrl,
       itemCount: _pages.length,
-      onPageChanged: (int i) => setState(() => _currentIndex = i),
+      onPageChanged: (int i) => _currentPageNotifier.value = i,
       itemBuilder: (BuildContext context, int i) {
         return ExtendedImage.network(
           _pages[i].url,
           cache: true,
           fit: BoxFit.contain,
+          clearMemoryCacheWhenDispose: true,
           mode: ExtendedImageMode.gesture,
           initGestureConfigHandler: (_) => GestureConfig(
             minScale: 1.0,

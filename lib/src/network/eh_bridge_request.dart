@@ -168,11 +168,18 @@ class EhBridgeRequest {
 
   Future<Map<String, dynamic>> syncAuthor(
     String authorId, {
-    int maxPages = 4,
+    int maxPages = 5,
     bool incremental = true,
   }) {
     return _post(
       '/api/authors/${Uri.encodeComponent(authorId)}/sync?max_pages=$maxPages&incremental=$incremental',
+    );
+  }
+
+  Future<Map<String, dynamic>> setAuthorRating(String authorId, int rating) {
+    return _post(
+      '/api/authors/${Uri.encodeComponent(authorId)}/rating',
+      data: {'rating': rating.clamp(0, 5)},
     );
   }
 
@@ -213,6 +220,29 @@ class EhBridgeRequest {
 
   Future<Map<String, dynamic>> pushGalleryTo115(int gid) {
     return _post('/api/galleries/$gid/cache115');
+  }
+
+  Future<Map<String, dynamic>> deleteGallery(
+    int gid, {
+    bool deleteFiles = true,
+    bool cacheOnly = false,
+  }) {
+    return _delete('/api/galleries/$gid?delete_files=$deleteFiles&cache_only=$cacheOnly');
+  }
+
+  Future<Map<String, dynamic>> batchDeleteGalleries(
+    List<int> gids, {
+    bool deleteFiles = true,
+    bool cacheOnly = false,
+  }) {
+    return _post(
+      '/api/galleries/batch-delete',
+      data: {
+        'gids': gids,
+        'delete_files': deleteFiles,
+        'cache_only': cacheOnly,
+      },
+    );
   }
 
   Future<Map<String, dynamic>> cacheAuthorZhUncensored(

@@ -1,10 +1,7 @@
-/// 100% Native Apple Liquid Glass Author Cover Wall for EH-Bridge (Zero WebView!)
-/// - Removed redundant "解析链接" bar (authors are pushed directly from gallery details)
-/// - Secondary management tools (Add Author, Scan 115, Scan Local Library, Settings, Server)
-///   tucked cleanly into the top-right frosted `···` menu by default
+/// 100% Native Low-Heat Apple Poster-Wall Author Library for EH-Bridge (Zero WebView, Zero BackdropFilter!)
+/// - Supports Author 1-5 Star Rating & sorting, plus in-flight request deduplication
 /// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
@@ -31,9 +28,11 @@ class _EhBridgePageState extends State<EhBridgePage> {
 
   List<Map<String, dynamic>> _authors = [];
   bool _loading = false;
+  bool _loadingInFlight = false;
   bool _busyTool = false;
   String? _busyMessage;
   String? _error;
+  String _sortMode = 'rating'; // rating | updated | cached
 
   final TextEditingController _welcomeUrlCtrl = TextEditingController();
   bool _connectingWelcome = false;
@@ -80,7 +79,8 @@ class _EhBridgePageState extends State<EhBridgePage> {
   }
 
   Future<void> _loadAuthors({bool silent = false}) async {
-    if (!ehBridgeSetting.isConfigured) return;
+    if (!ehBridgeSetting.isConfigured || _loadingInFlight) return;
+    _loadingInFlight = true;
     if (!silent && mounted) {
       setState(() {
         _loading = true;
@@ -103,7 +103,77 @@ class _EhBridgePageState extends State<EhBridgePage> {
           _loading = false;
         });
       }
+    } finally {
+      _loadingInFlight = false;
     }
+  }
+
+  List<Map<String, dynamic>> get _sortedAuthors {
+    final List<Map<String, dynamic>> copy = List.of(_authors);
+    if (_sortMode == 'cached') {
+      copy.sort((a, b) {
+        final int ac = int.tryParse('${((a['stats'] as Map?) ?? {})['cached'] ?? 0}') ?? 0;
+        final int bc = int.tryParse('${((b['stats'] as Map?) ?? {})['cached'] ?? 0}') ?? 0;
+        if (bc != ac) return bc.compareTo(ac);
+        return (int.tryParse('${b['rating'] ?? 0}') ?? 0).compareTo(int.tryParse('${a['rating'] ?? 0}') ?? 0);
+      });
+    } else if (_sortMode == 'updated') {
+      copy.sort((a, b) => (b['updated_at'] ?? '').toString().compareTo((a['updated_at'] ?? '').toString()));
+    } else {
+      copy.sort((a, b) {
+        final int ar = int.tryParse('${a['rating'] ?? 0}') ?? 0;
+        final int br = int.tryParse('${b['rating'] ?? 0}') ?? 0;
+        if (br != ar) return br.compareTo(ar);
+        return (b['updated_at'] ?? '').toString().compareTo((a['updated_at'] ?? '').toString());
+      });
+    }
+    return copy;
+  }
+
+  void _cycleSortMode() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _sortMode = _sortMode == 'rating' ? 'cached' : (_sortMode == 'cached' ? 'updated' : 'rating');
+    });
+  }
+
+  Future<void> _showQuickAuthorMenu(Map<String, dynamic> author) async {
+    HapticFeedback.mediumImpact();
+    final String id = (author['id'] ?? '').toString();
+    final String alias = (author['alias'] ?? '').toString().trim();
+    final String display = alias.isNotEmpty ? alias : (author['name'] ?? id).toString();
+    final int curRating = int.tryParse('${author['rating'] ?? 0}') ?? 0;
+
+    await showAppleGlassActionSheet(
+      context: context,
+      title: display,
+      subtitle: curRating > 0 ? '当前评分：★ $curRating / 5 · $id' : '未评分 · $id',
+      actions: [
+        for (int star = 5; star >= 1; star--)
+          AppleGlassSheetAction(
+            icon: star <= curRating ? CupertinoIcons.star_fill : CupertinoIcons.star,
+            title: '评为 $star 星${star == 5 ? '（力荐）' : ''}',
+            iconColor: const Color(0xFFF59E0B),
+            onTap: () async {
+              await ehBridgeRequest.setAuthorRating(id, star);
+              HapticFeedback.lightImpact();
+              toast('已为「$display」评分 $star 星');
+              await _loadAuthors(silent: true);
+            },
+          ),
+        if (curRating > 0)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.star_slash,
+            title: '清除评分',
+            iconColor: const Color(0xFF64748B),
+            onTap: () async {
+              await ehBridgeRequest.setAuthorRating(id, 0);
+              toast('已清除评分');
+              await _loadAuthors(silent: true);
+            },
+          ),
+      ],
+    );
   }
 
   Future<void> _connectFromWelcome() async {
@@ -265,6 +335,24 @@ class _EhBridgePageState extends State<EhBridgePage> {
           ),
           actions: [
             if (configured) ...[
+              if (_authors.isNotEmpty) ...[
+                AppleGlassPill(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  onTap: _cycleSortMode,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFF59E0B)),
+                      const SizedBox(width: 4),
+                      Text(
+                        _sortMode == 'rating' ? '评分优先' : (_sortMode == 'cached' ? '已缓最多' : '最近更新'),
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppleGlass.primaryText(context)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               AppleGlassCircleButton(
                 icon: CupertinoIcons.refresh,
                 tooltip: '刷新',
@@ -386,7 +474,7 @@ class _EhBridgePageState extends State<EhBridgePage> {
                 childAspectRatio: 0.67,
               ),
               delegate: SliverChildBuilderDelegate(
-                (BuildContext ctx, int idx) => _buildAuthorPosterCard(ctx, _authors[idx]),
+                (BuildContext ctx, int idx) => _buildAuthorPosterCard(ctx, _sortedAuthors[idx]),
                 childCount: _authors.length,
               ),
             ),
@@ -408,106 +496,114 @@ class _EhBridgePageState extends State<EhBridgePage> {
     final Map stats = (author['stats'] as Map?) ?? {};
     final int cached = int.tryParse('${stats['cached'] ?? 0}') ?? 0;
     final int downloading = int.tryParse('${stats['downloading'] ?? 0}') ?? 0;
-    final int uncachedZh = int.tryParse('${stats['uncached_zh'] ?? 0}') ?? 0;
+    final int uncachedZh = int.tryParse('${stats['uncached_zh'] ?? stats['uncached_chinese'] ?? 0}') ?? 0;
+    final int rating = int.tryParse('${author['rating'] ?? 0}') ?? 0;
     final String nsLabel = ns == 'group' ? '社团' : (ns == 'cosplayer' ? 'Coser' : '画师');
 
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        Navigator.of(context).push(
-          CupertinoPageRoute<void>(
-            settings: const RouteSettings(name: '/eh_bridge_author'),
-            builder: (_) => EhBridgeAuthorDetailPage(authorId: id, initialAuthor: author),
+    return RepaintBoundary(
+      child: GestureDetector(
+        onLongPress: () => _showQuickAuthorMenu(author),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          Navigator.of(context).push(
+            CupertinoPageRoute<void>(
+              settings: const RouteSettings(name: '/eh_bridge_author'),
+              builder: (_) => EhBridgeAuthorDetailPage(authorId: id, initialAuthor: author),
+            ),
+          ).then((_) {
+            if (mounted) _loadAuthors(silent: true);
+          });
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: AppleGlass.softShadow(context, elevated: true),
           ),
-        ).then((_) {
-          if (mounted) _loadAuthors(silent: true);
-        });
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          boxShadow: AppleGlass.softShadow(context, elevated: true),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Cover poster
-              Hero(
-                tag: 'eh_author_$id',
-                child: coverGid > 0
-                    ? ExtendedImage.network(
-                        ehBridgeRequest.coverUrl(coverGid),
-                        cache: true,
-                        fit: BoxFit.cover,
-                      )
-                    : Container(
-                        color: AppleGlass.surfaceSecondary(context),
-                        child: Icon(CupertinoIcons.book_fill, size: 38, color: AppleGlass.secondaryText(context)),
-                      ),
-              ),
-
-              // Smooth cinematic bottom scrim
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.08),
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.56),
-                        Colors.black.withValues(alpha: 0.88),
-                      ],
-                      stops: const [0.0, 0.42, 0.72, 1.0],
-                    ),
-                  ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Cover poster
+                Hero(
+                  tag: 'eh_author_$id',
+                  child: coverGid > 0
+                      ? ExtendedImage.network(
+                          ehBridgeRequest.coverUrl(coverGid),
+                          cache: true,
+                          fit: BoxFit.cover,
+                        )
+                      : Container(
+                          color: AppleGlass.surfaceSecondary(context),
+                          child: Icon(CupertinoIcons.book_fill, size: 38, color: AppleGlass.secondaryText(context)),
+                        ),
                 ),
-              ),
 
-              // Top-left frosted role badge
-              Positioned(
-                top: 10,
-                left: 10,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.36),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.6),
-                      ),
-                      child: Text(
-                        nsLabel,
-                        style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                // Smooth cinematic bottom scrim
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.08),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.56),
+                          Colors.black.withValues(alpha: 0.88),
+                        ],
+                        stops: const [0.0, 0.42, 0.72, 1.0],
                       ),
                     ),
                   ),
                 ),
-              ),
 
-              // Top-right downloading indicator if active
-              if (downloading > 0)
+                // Top-left low-heat role badge (zero BackdropFilter shader)
                 Positioned(
                   top: 10,
-                  right: 10,
+                  left: 10,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0A84FF).withValues(alpha: 0.88),
+                      color: const Color(0x990D111A),
                       borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.6),
                     ),
                     child: Text(
-                      '下载 $downloading',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                      nsLabel,
+                      style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
+
+                // Top-right rating or downloading badge
+                if (downloading > 0 || rating > 0)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: downloading > 0
+                            ? const Color(0xE00A84FF)
+                            : const Color(0xE6D97706),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (downloading == 0) ...[
+                            const Icon(CupertinoIcons.star_fill, size: 10, color: Colors.white),
+                            const SizedBox(width: 3),
+                          ],
+                          Text(
+                            downloading > 0 ? '下载 $downloading' : '$rating',
+                            style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
               // Bottom typography & sleek glass chips
               Positioned(
@@ -557,18 +653,19 @@ class _EhBridgePageState extends State<EhBridgePage> {
                 ),
               ),
 
-              // Subtle specular outer rim
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.24), width: 0.8),
+                // Subtle specular outer rim
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.24), width: 0.8),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

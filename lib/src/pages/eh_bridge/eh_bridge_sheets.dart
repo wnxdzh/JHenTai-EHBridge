@@ -5,7 +5,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jhentai/src/network/eh_bridge_request.dart';
+import 'package:jhentai/src/network/eh_request.dart';
 import 'package:jhentai/src/setting/eh_bridge_setting.dart';
+import 'package:jhentai/src/utils/cookie_util.dart';
 import 'package:jhentai/src/utils/toast_util.dart';
 import 'package:jhentai/src/widget/apple_glass.dart';
 
@@ -292,6 +294,7 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
   final TextEditingController libCtrl = TextEditingController(text: (initial['library_dir'] ?? '').toString());
   final TextEditingController cacheCtrl = TextEditingController(text: (initial['cache_115_dir'] ?? '').toString());
   final TextEditingController cookieCtrl = TextEditingController();
+  final TextEditingController ehCookieCtrl = TextEditingController();
   final TextEditingController aiUrlCtrl = TextEditingController(text: (initial['ai_base_url'] ?? '').toString());
   final TextEditingController aiKeyCtrl = TextEditingController();
   final TextEditingController aiModelCtrl = TextEditingController(text: (initial['ai_model'] ?? '').toString());
@@ -299,6 +302,7 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
   bool autoArchive = initial['auto_archive'] != false;
   bool deleteAfter = initial['delete_after_archive'] != false;
   final bool has115 = initial['cloud115_cookie_configured'] == true;
+  final bool hasEhCookie = initial['eh_cookie_configured'] == true;
   final bool hasAiKey = initial['ai_api_key_configured'] == true;
 
   bool busy = false;
@@ -394,6 +398,52 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
                     label: has115 ? '115 Cookie（已自动复用飞牛配置）' : '115 Cookie',
                     hint: '留空保持不变',
                     icon: CupertinoIcons.lock,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ehCookieCtrl,
+                  obscureText: true,
+                  decoration: _glassInputDecoration(
+                    ctx,
+                    label: hasEhCookie ? 'E 站 / 里站 Cookie（已配置，留空不变）' : 'E 站 / 里站 Cookie（支持 ExHentai 里站）',
+                    hint: 'ipb_member_id=...; ipb_pass_hash=...; igneous=...',
+                    icon: CupertinoIcons.shield_lefthalf_fill,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppleGlassPill(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                    onTap: busy
+                        ? null
+                        : () {
+                            if (CookieUtil.validateCookies(ehRequest.cookies)) {
+                              ehCookieCtrl.text = CookieUtil.parse2String(ehRequest.cookies);
+                              setState(() {
+                                statusTip = '已读取当前 App 的 E 站 / 里站登录 Cookie，点「保存设置」即可生效';
+                                statusError = false;
+                              });
+                              HapticFeedback.selectionClick();
+                            } else {
+                              setState(() {
+                                statusTip = '当前 App 尚未登录 E 站账号，无法自动读取，请先登录或手动粘贴';
+                                statusError = true;
+                              });
+                            }
+                          },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(CupertinoIcons.arrow_2_circlepath, size: 13, color: AppleGlass.accent(ctx)),
+                        const SizedBox(width: 6),
+                        Text(
+                          '从当前登录态自动同步 E 站 / 里站 Cookie',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppleGlass.accent(ctx)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -558,6 +608,7 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
                                     'auto_archive': autoArchive,
                                     'delete_after_archive': deleteAfter,
                                     if (cookieCtrl.text.trim().isNotEmpty) 'cloud115_cookie': cookieCtrl.text.trim(),
+                                    if (ehCookieCtrl.text.trim().isNotEmpty) 'eh_cookie': ehCookieCtrl.text.trim(),
                                     'ai_base_url': aiUrlCtrl.text.trim(),
                                     if (aiKeyCtrl.text.trim().isNotEmpty) 'ai_api_key': aiKeyCtrl.text.trim(),
                                     'ai_model': aiModelCtrl.text.trim(),
@@ -590,6 +641,7 @@ Future<void> showEhBridgeSettingsSheet(BuildContext context) async {
   libCtrl.dispose();
   cacheCtrl.dispose();
   cookieCtrl.dispose();
+  ehCookieCtrl.dispose();
   aiUrlCtrl.dispose();
   aiKeyCtrl.dispose();
   aiModelCtrl.dispose();

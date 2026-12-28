@@ -1,7 +1,5 @@
-/// Apple Liquid Glass (iOS 26 inspired) visual design system & shared frosted components
+/// Apple Liquid Glass (iOS 26 inspired) low-heat translucent visual system & shared components
 /// (AI-assisted UI overhaul for jiangtian616/JHenTai, Apache-2.0).
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -185,26 +183,28 @@ class AppleGlassSurface extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [topTint, bottomTint],
-              ),
-              border: showBorder
-                  ? Border.all(
-                      color: AppleGlass.borderSpecular(context),
-                      width: 0.75,
-                    )
-                  : null,
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                tintColor ??
+                    (dark ? const Color(0xEB1B2232) : Colors.white.withValues(alpha: 0.94)),
+                tintColor?.withValues(alpha: 0.90) ??
+                    (dark ? const Color(0xEB121722) : const Color(0xF5F6F8FC)),
+              ],
             ),
-            child: child,
+            border: showBorder
+                ? Border.all(
+                    color: AppleGlass.borderSpecular(context),
+                    width: 0.75,
+                  )
+                : null,
           ),
+          child: child,
         ),
       ),
     );
@@ -297,25 +297,19 @@ class AppleGlassBarBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool dark = AppleGlass.isDark(context);
     return SizedBox.expand(
-      child: ClipRect(
-        clipBehavior: Clip.hardEdge,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            decoration: BoxDecoration(
-              color: dark
-                  ? const Color(0xFF0D111A).withValues(alpha: 0.78)
-                  : const Color(0xFFF6F8FC).withValues(alpha: 0.80),
-              border: showDivider
-                  ? Border(
-                      bottom: BorderSide(
-                        color: AppleGlass.borderSubtle(context),
-                        width: 0.5,
-                      ),
-                    )
-                  : null,
-            ),
-          ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: dark
+              ? const Color(0xF00D111A)
+              : const Color(0xF2F6F8FC),
+          border: showDivider
+              ? Border(
+                  bottom: BorderSide(
+                    color: AppleGlass.borderSubtle(context),
+                    width: 0.5,
+                  ),
+                )
+              : null,
         ),
       ),
     );
@@ -354,40 +348,35 @@ class AppleGlassCircleButton extends StatelessWidget {
               HapticFeedback.selectionClick();
               onTap!();
             },
-      child: ClipOval(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: Container(
-            width: size,
-            height: size,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: darkOverlay
-                  ? Colors.black.withValues(alpha: 0.36)
-                  : (dark ? Colors.white.withValues(alpha: 0.11) : Colors.white.withValues(alpha: 0.76)),
-              border: Border.all(
-                color: darkOverlay
-                    ? Colors.white.withValues(alpha: 0.22)
-                    : (dark ? Colors.white.withValues(alpha: 0.14) : Colors.white.withValues(alpha: 0.9)),
-                width: 0.7,
-              ),
-              boxShadow: darkOverlay
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: dark ? 0.22 : 0.05),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-            ),
-            child: Icon(
-              icon,
-              size: iconSize,
-              color: iconColor ?? (darkOverlay ? Colors.white : AppleGlass.primaryText(context)),
-            ),
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: darkOverlay
+              ? const Color(0xA60C1018)
+              : (dark ? Colors.white.withValues(alpha: 0.14) : Colors.white.withValues(alpha: 0.90)),
+          border: Border.all(
+            color: darkOverlay
+                ? Colors.white.withValues(alpha: 0.24)
+                : (dark ? Colors.white.withValues(alpha: 0.18) : const Color(0x1F0F172A)),
+            width: 0.7,
           ),
+          boxShadow: darkOverlay
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: dark ? 0.22 : 0.06),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+        ),
+        child: Icon(
+          icon,
+          size: iconSize,
+          color: iconColor ?? (darkOverlay ? Colors.white : AppleGlass.primaryText(context)),
         ),
       ),
     );
@@ -579,43 +568,40 @@ Future<T?> showAppleGlassBottomSheet<T>({
       final bool dark = AppleGlass.isDark(ctx);
       return ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: dark
-                    ? [
-                        const Color(0xFF1B2130).withValues(alpha: 0.88),
-                        const Color(0xFF111520).withValues(alpha: 0.94),
-                      ]
-                    : [
-                        Colors.white.withValues(alpha: 0.88),
-                        const Color(0xFFF4F6FB).withValues(alpha: 0.94),
-                      ],
-              ),
-              border: Border(
-                top: BorderSide(color: AppleGlass.borderSpecular(ctx), width: 0.9),
-              ),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: dark
+                  ? const [
+                      Color(0xFA1B2130),
+                      Color(0xFC111520),
+                    ]
+                  : const [
+                      Color(0xFAFFFFFF),
+                      Color(0xFCF4F6FB),
+                    ],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 10),
-                Container(
-                  width: 40,
-                  height: 4.5,
-                  decoration: BoxDecoration(
-                    color: dark ? Colors.white.withValues(alpha: 0.25) : Colors.black.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
+            border: Border(
+              top: BorderSide(color: AppleGlass.borderSpecular(ctx), width: 0.9),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: dark ? Colors.white.withValues(alpha: 0.25) : Colors.black.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(99),
                 ),
-                Flexible(child: builder(ctx)),
-              ],
-            ),
+              ),
+              Flexible(child: builder(ctx)),
+            ],
           ),
         ),
       );

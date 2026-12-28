@@ -1,7 +1,8 @@
-/// Native Apple Music / Apple Books style Author & Circle Detail Page
+/// Native low-heat Apple Music / Apple Books style Author & Circle Detail Page
+/// - Supports 1-5 Star Author Rating & Whole-Work / Single-Gallery deletion (disk + DB)
+/// - Eliminates real-time hero BackdropFilter shader for cooler iPhone Air thermals
 /// (AI-assisted extension for jiangtian616/JHenTai, Apache-2.0).
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
@@ -227,6 +228,100 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     if (mounted) _loadWorks(silent: true);
   }
 
+  Future<void> _setAuthorRating(int rating) async {
+    final int cur = int.tryParse('${_author?['rating'] ?? 0}') ?? 0;
+    final int target = cur == rating ? 0 : rating;
+    HapticFeedback.selectionClick();
+    try {
+      final Map<String, dynamic> res = await ehBridgeRequest.setAuthorRating(widget.authorId, target);
+      if (mounted) {
+        setState(() {
+          if (res['author'] is Map) {
+            _author = Map<String, dynamic>.from(res['author'] as Map);
+          } else if (_author != null) {
+            _author = {..._author!, 'rating': target};
+          }
+        });
+      }
+      ehBridgeSetting.reloadNonce.value++;
+      toast(target > 0 ? '已评为 $target 星' : '已取消评分');
+    } catch (e) {
+      toast(e.toString(), isShort: false);
+    }
+  }
+
+  Future<void> _confirmDeleteSingleGallery(int gid, String title, bool isCached) async {
+    final bool? confirmed = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => CupertinoAlertDialog(
+        title: const Text('整部删除此作品？'),
+        content: Text(
+          isCached
+              ? '确定永久删除「$title」(GID $gid) 的本地漫画文件夹与库记录吗？此操作不可撤销。'
+              : '确定从当前作者库中移除「$title」(GID $gid) 吗？',
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('永久删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _runBusy('正在整部删除本地文件与记录...', () async {
+      final Map<String, dynamic> res = await ehBridgeRequest.deleteGallery(gid, deleteFiles: true);
+      HapticFeedback.mediumImpact();
+      toast((res['message'] ?? '已整部删除').toString());
+      await _loadWorks(silent: true);
+      ehBridgeSetting.reloadNonce.value++;
+    });
+  }
+
+  Future<void> _confirmDeleteWholeWork(List<int> gids, String workTitle) async {
+    if (gids.isEmpty) return;
+    if (gids.length == 1) {
+      final Map<String, dynamic>? single = _works.cast<Map<String, dynamic>?>().firstWhere(
+            (w) => (int.tryParse('${w?['gid']}') ?? 0) == gids.first,
+            orElse: () => null,
+          );
+      final bool cached = (single?['cache_state'] ?? '') == 'cached';
+      await _confirmDeleteSingleGallery(gids.first, workTitle, cached);
+      return;
+    }
+    final bool? confirmed = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => CupertinoAlertDialog(
+        title: const Text('整部删除作品（含所有版本）？'),
+        content: Text('确定删除「$workTitle」的全部 ${gids.length} 个版本及对应的本地归档文件夹吗？此操作不可撤销。'),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('删除全部 (${gids.length}版)'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _runBusy('正在整部删除作品及其本地文件...', () async {
+      final Map<String, dynamic> res = await ehBridgeRequest.batchDeleteGalleries(gids, deleteFiles: true);
+      HapticFeedback.mediumImpact();
+      toast((res['message'] ?? '已整部删除').toString());
+      await _loadWorks(silent: true);
+      ehBridgeSetting.reloadNonce.value++;
+    });
+  }
+
   void _openMoreMenu() {
     final String displayName = (_author?['alias'] ?? '').toString().isNotEmpty
         ? _author!['alias'].toString()
@@ -252,10 +347,10 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
         ),
         AppleGlassSheetAction(
           icon: CupertinoIcons.layers_alt_fill,
-          title: '深度拉取全集（最多 12 页）',
-          subtitle: '补全高产作者/社团的历史老作品',
+          title: '深度拉取全集（最多 20 页）',
+          subtitle: '补全高产作者/社团的历史老作品（含里站）',
           iconColor: const Color(0xFF5856D6),
-          onTap: () => _syncAuthor(incremental: false, maxPages: 12),
+          onTap: () => _syncAuthor(incremental: false, maxPages: 20),
         ),
         AppleGlassSheetAction(
           icon: CupertinoIcons.sparkles,
@@ -348,7 +443,11 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     );
   }
 
-  void _openWorkActions(Map<String, dynamic> item, {String? coreTitle}) {
+  void _openWorkActions(
+    Map<String, dynamic> item, {
+    String? coreTitle,
+    List<int>? workGids,
+  }) {
     final int gid = int.tryParse('${item['gid']}') ?? 0;
     final String title = (item['title_jpn'] ?? item['title'] ?? '').toString();
     final String hash = (item['torrent_hash'] ?? '').toString();
@@ -439,6 +538,21 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
           title: '在浏览器中打开 E 站原页',
           iconColor: const Color(0xFF64748B),
           onTap: () => ehBridgeRequest.openExternalUrl(sourceUrl),
+        ),
+        if (workGids != null && workGids.length > 1)
+          AppleGlassSheetAction(
+            icon: CupertinoIcons.trash_fill,
+            title: '整部删除此作品（全部 ${workGids.length} 个版本）',
+            subtitle: '同时删除本地漫画文件夹与库内所有合并版本',
+            destructive: true,
+            onTap: () => _confirmDeleteWholeWork(workGids, coreTitle ?? title),
+          ),
+        AppleGlassSheetAction(
+          icon: CupertinoIcons.delete_solid,
+          title: workGids != null && workGids.length > 1 ? '仅删除当前这一版（GID $gid）' : '整部删除此作品（含本地文件）',
+          subtitle: isCached ? '同步删除飞牛硬盘上的漫画文件夹' : '从当前画师列表中彻底移除',
+          destructive: true,
+          onTap: () => _confirmDeleteSingleGallery(gid, title, isCached),
         ),
       ],
     );
@@ -610,9 +724,11 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
     final String ns = (author['ns'] ?? 'artist').toString();
     final String nsLabel = ns == 'group' ? '社团 / 团队' : (ns == 'cosplayer' ? 'Coser' : '画师');
 
+    final int curRating = int.tryParse('${author['rating'] ?? 0}') ?? 0;
+
     return Stack(
       children: [
-        // Atmospheric blurred cover backdrop fading seamlessly into the canvas
+        // Low-heat gradient scrim over subtle cover tint (Zero real-time BackdropFilter pass)
         if (coverUrl.isNotEmpty)
           Positioned(
             top: 0,
@@ -623,27 +739,27 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ExtendedImage.network(coverUrl, cache: true, fit: BoxFit.cover),
-                  BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: dark
-                              ? [
-                                  const Color(0xFF07090F).withValues(alpha: 0.35),
-                                  const Color(0xFF07090F).withValues(alpha: 0.78),
-                                  const Color(0xFF07090F).withValues(alpha: 0.0),
-                                ]
-                              : [
-                                  Colors.white.withValues(alpha: 0.30),
-                                  const Color(0xFFEDF1F8).withValues(alpha: 0.85),
-                                  const Color(0xFFEDF1F8).withValues(alpha: 0.0),
-                                ],
-                          stops: const [0.0, 0.75, 1.0],
-                        ),
+                  Opacity(
+                    opacity: dark ? 0.28 : 0.22,
+                    child: ExtendedImage.network(coverUrl, cache: true, fit: BoxFit.cover),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: dark
+                            ? [
+                                const Color(0xFF07090F).withValues(alpha: 0.42),
+                                const Color(0xFF07090F).withValues(alpha: 0.86),
+                                const Color(0xFF07090F),
+                              ]
+                            : [
+                                Colors.white.withValues(alpha: 0.45),
+                                const Color(0xFFEDF1F8).withValues(alpha: 0.88),
+                                const Color(0xFFEDF1F8),
+                              ],
+                        stops: const [0.0, 0.72, 1.0],
                       ),
                     ),
                   ),
@@ -728,6 +844,36 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                             fontWeight: FontWeight.w600,
                             color: AppleGlass.secondaryText(context),
                           ),
+                        ),
+                        const SizedBox(height: 8),
+                        // Interactive 1-5 Star Author Rating Bar
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (int star = 1; star <= 5; star++)
+                              GestureDetector(
+                                onTap: () => _setAuthorRating(star),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 5),
+                                  child: Icon(
+                                    star <= curRating ? CupertinoIcons.star_fill : CupertinoIcons.star,
+                                    size: 19,
+                                    color: star <= curRating
+                                        ? const Color(0xFFF59E0B)
+                                        : AppleGlass.secondaryText(context).withValues(alpha: 0.45),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(width: 4),
+                            Text(
+                              curRating > 0 ? '$curRating.0' : '未评分',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: curRating > 0 ? const Color(0xFFD97706) : AppleGlass.secondaryText(context),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1544,7 +1690,11 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                           icon: CupertinoIcons.ellipsis,
                           size: 30,
                           iconSize: 15,
-                          onTap: () => _openWorkActions(cached ?? rec, coreTitle: title),
+                          onTap: () => _openWorkActions(
+                            cached ?? rec,
+                            coreTitle: title,
+                            workGids: variants.map((v) => int.tryParse('${v['gid']}') ?? 0).where((x) => x > 0).toList(),
+                          ),
                         ),
                       ],
                     ),
@@ -1596,6 +1746,22 @@ class _EhBridgeAuthorDetailPageState extends State<EhBridgeAuthorDetailPage> {
                         onTap: () => _cache115(vGid),
                         child: Text('推 115', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppleGlass.accent(context))),
                       ),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => _confirmDeleteSingleGallery(
+                        vGid,
+                        (v['title_jpn'] ?? v['title'] ?? 'GID $vGid').toString(),
+                        vCached,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          CupertinoIcons.trash,
+                          size: 15,
+                          color: CupertinoColors.systemRed.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               );
