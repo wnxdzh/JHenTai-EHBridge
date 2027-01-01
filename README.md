@@ -34,7 +34,31 @@
 
 1. 前往本仓库 [Releases](../../releases) 下载由 GitHub Actions（`macos-26`）编译生成的无签名 `.ipa` 文件。
 2. 使用 TrollStore、AltStore、SideStore 或自签工具安装到 iPhone。
-3. 打开 App 点击底部 **`EH-Bridge`** 图标，填入你的 `EH-Bridge` 局域网地址（例如 `http://192.168.x.x:8787`）和 `API Token` 即可使用。
+3. 打开 App 点击底部 **`EH-Bridge`** 图标，填入你的 `EH-Bridge` 局域网地址（例如 `http://192.168.x.x:8787`）即可使用。
+
+---
+
+## 配套 Docker 服务端部署（`eh-bridge/`）
+
+本仓库已同步包含完整的自托管服务端源码与 Docker 配置，位于 [`eh-bridge/`](./eh-bridge/) 目录：
+
+- **技术栈**：Python 3.11 + FastAPI + Uvicorn + SQLite + httpx（支持 HTTP/SOCKS5 代理与 Domain Fronting）。
+- **核心能力**：
+  - 作者漫画库管理（已缓存 / 未缓存 / 去重作品列表 / 1+2 系列折叠 / 作者星级评分）；
+  - 115 云离线推送与自动解压归档；
+  - 图像感知哈希 + AI 联合去重、AI 一键追更、AI 对话助手与正版主页检索；
+  - 兼容 qBittorrent WebUI 推送与 Telegram Bot 接收分享链接。
+
+### 快速启动
+
+```bash
+cd eh-bridge
+cp .env.example .env
+# 按需编辑 .env 与 docker-compose.yml 中的目录挂载路径
+docker compose up -d --build
+```
+
+启动后访问 `http://<NAS-IP>:8787` 即可打开 Web 管理页，并在 JHenTai Bridge App 中填入该地址完成绑定。
 
 ---
 

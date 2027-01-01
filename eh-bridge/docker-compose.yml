@@ -1,0 +1,16 @@
+services:
+  eh-bridge:
+    build: .
+    container_name: eh-bridge
+    restart: unless-stopped
+    ports:
+      - "8787:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+      # 按需挂载你的本地漫画库目录与网盘挂载目录（例如 115 / Alist / CD2）：
+      # - /path/to/115-mount:/mnt/115:rslave
+      # - /path/to/comics-library:/mnt/library:rw
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

@@ -1,0 +1,2892 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EH 作者漫画库 · 115 云缓存与 AI 追更</title>
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --bg2: #131822;
+      --card: #171d28;
+      --card-hover: #1d2533;
+      --border: #283244;
+      --text: #e8eef7;
+      --muted: #90a0ba;
+      --accent: #4f8cff;
+      --accent-hover: #3b78eb;
+      --ok: #2ec486;
+      --warn: #f59e0b;
+      --err: #f87171;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    a { color: #8ab4ff; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(12, 15, 20, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+    }
+    .topbar-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      margin-right: 6px;
+    }
+    .brand-badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(79, 140, 255, 0.18);
+      color: #8ab4ff;
+      font-weight: 600;
+    }
+    .push-bar {
+      flex: 1;
+      min-width: 260px;
+      display: flex;
+      gap: 8px;
+    }
+    input, select, textarea, button {
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f131b;
+      color: var(--text);
+      padding: 9px 12px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    input.grow { flex: 1; min-width: 180px; }
+    input.token { width: 130px; }
+    button {
+      background: #212938;
+      border-color: var(--border);
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover:not(:disabled) { background: #2a3448; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.ai-btn { background: linear-gradient(135deg, #7c3aed, #4f46e5); border-color: #6d28d9; color: #fff; }
+    button.ai-btn:hover:not(:disabled) { filter: brightness(1.1); }
+    button.ok-btn { background: rgba(46, 196, 134, 0.18); border-color: rgba(46, 196, 134, 0.45); color: #6ee7b7; }
+    button.danger { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.38); color: #fca5a5; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .container { max-width: 1360px; margin: 0 auto; padding: 18px 20px 48px; }
+    .toast-bar {
+      margin-bottom: 14px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toast-bar.show { display: flex; }
+    .toast-bar.ok { border-color: rgba(46, 196, 134, 0.5); color: #6ee7b7; }
+    .toast-bar.err { border-color: rgba(248, 113, 113, 0.5); color: #fca5a5; }
+
+    /* Spotlight Parsed Gallery Box */
+    .spotlight {
+      background: linear-gradient(180deg, #192131, #151b26);
+      border: 1px solid #354563;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 22px;
+    }
+    .spotlight-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 13px;
+      color: #9dc0ff;
+      font-weight: 600;
+    }
+    .fav-candidates {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      align-items: center;
+    }
+
+    /* Section Header */
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .sec-title { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .sub { font-size: 12px; color: var(--muted); }
+
+    /* Author Wall Grid */
+    .author-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 18px;
+    }
+    .author-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.16s, border-color 0.16s, box-shadow 0.16s;
+      display: flex;
+      flex-direction: column;
+    }
+    .author-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+    }
+    .author-cover-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: #0d1017;
+      overflow: hidden;
+    }
+    .author-cover-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .author-ns-pill {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(12, 15, 20, 0.78);
+      backdrop-filter: blur(6px);
+      color: #cbd5e1;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .author-body {
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .author-name {
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .author-raw {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .author-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .stat-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #222a38;
+      color: #cbd5e1;
+    }
+    .stat-pill.cached { background: rgba(46, 196, 134, 0.16); color: #6ee7b7; }
+    .stat-pill.dl { background: rgba(79, 140, 255, 0.2); color: #93c5fd; }
+    .stat-pill.zh { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+
+    /* Author Detail Header */
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      gap: 18px;
+      align-items: center;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .hero-cover {
+      width: 96px;
+      height: 132px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #0d1017;
+      flex-shrink: 0;
+    }
+    .hero-info { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+    .hero-title { font-size: 21px; font-weight: 700; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    /* AI Report Panel */
+    .ai-panel {
+      background: linear-gradient(180deg, rgba(88, 28, 135, 0.22), rgba(23, 29, 40, 0.95));
+      border: 1px solid rgba(168, 85, 247, 0.45);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .ai-summary { font-size: 14px; font-weight: 600; color: #e9d5ff; margin-bottom: 12px; }
+    .ai-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+    .ai-box {
+      background: rgba(15, 19, 27, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .ai-box h4 { margin: 0 0 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .ai-item {
+      padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* Tabs & Filters */
+    .tabs-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      background: #151a24;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .filter-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    /* Gallery Cards Grid */
+    .work-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 600px) {
+      .work-grid { grid-template-columns: 1fr; }
+    }
+    .work-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      gap: 14px;
+    }
+    .work-cover {
+      width: 112px;
+      height: 160px;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #0d1016;
+      flex-shrink: 0;
+    }
+    .work-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .work-title {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .tag-groups { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+    .tag-row { display: flex; align-items: flex-start; gap: 6px; }
+    .tag-label {
+      width: 42px;
+      flex-shrink: 0;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 20px;
+      text-align: right;
+    }
+    .tags { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
+    .tag {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: #232a38;
+      color: #c8d3e6;
+    }
+    .tag.cos { background: #3b2646; color: #f3c6ff; }
+    .tag.art { background: #1e3547; color: #9dd7ff; }
+    .tag.chr { background: #1e3c32; color: #9ff0cf; }
+    .tag.grp { background: #342f1e; color: #f5df98; }
+    .tag.lng { background: #262b42; color: #b8c7ff; }
+    .tag.fem { background: #3b2232; color: #f8b4d9; }
+    .tag.mal { background: #1e2d44; color: #93c5fd; }
+    .tag.unc-orig { background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.45); color: #6ee7b7; font-weight: 600; }
+    .tag.unc-ai {
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(245, 158, 11, 0.25));
+      border: 1px solid rgba(251, 191, 36, 0.65);
+      color: #fde68a;
+      font-weight: 700;
+    }
+    .tag.unc-manual {
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #fcd34d;
+      font-weight: 600;
+    }
+    .tag.unc-cens {
+      background: rgba(248, 113, 113, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: #fca5a5;
+    }
+    .tag.custom-pill {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px dashed rgba(251, 191, 36, 0.6);
+      color: #fde68a;
+    }
+    .seg-group {
+      display: inline-flex;
+      background: #10141d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+    }
+    .seg-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .filter-notice {
+      grid-column: 1 / -1;
+      background: rgba(79, 140, 255, 0.1);
+      border: 1px solid rgba(79, 140, 255, 0.3);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #bfdbfe;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .canonical-toolbar {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, rgba(79, 140, 255, 0.12), rgba(168, 85, 247, 0.12));
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .variant-details {
+      margin-top: 6px;
+      background: #101520;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    .variant-details summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: #93c5fd;
+      user-select: none;
+    }
+    .variant-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      font-size: 12px;
+    }
+    .variant-row:first-of-type { margin-top: 6px; }
+    .badge-upgrade {
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #fde68a;
+      font-weight: 600;
+    }
+    .badge-merged {
+      background: rgba(139, 92, 246, 0.22);
+      border: 1px solid rgba(139, 92, 246, 0.45);
+      color: #ddd6fe;
+    }
+    .official-hub {
+      margin-top: 8px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hub-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .hub-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      min-width: 72px;
+    }
+    .plat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      transition: transform 0.12s, filter 0.12s;
+    }
+    .plat-pill:hover { transform: translateY(-1px); filter: brightness(1.12); text-decoration: none; }
+    .plat-store { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.48); color: #6ee7b7; }
+    .plat-support { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.48); color: #fde68a; }
+    .plat-social { background: rgba(79, 140, 255, 0.18); border-color: rgba(79, 140, 255, 0.45); color: #bfdbfe; }
+    .plat-search {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px dashed rgba(148, 163, 184, 0.35);
+      color: #cbd5e1;
+      font-weight: 500;
+      font-size: 11.5px;
+      padding: 3px 9px;
+    }
+    .team-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(234, 179, 8, 0.13);
+      border: 1px solid rgba(234, 179, 8, 0.42);
+      color: #fef08a;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .intro-box {
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(255,255,255,0.04);
+      border-left: 3px solid var(--accent);
+      padding: 6px 10px;
+      border-radius: 4px;
+      white-space: pre-line;
+      line-height: 1.45;
+    }
+    @media (max-width: 640px) {
+      .topbar { padding: 10px 12px; }
+      .container { padding: 12px 12px 36px; }
+      .author-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .work-card { padding: 10px; gap: 10px; }
+      .work-cover { width: 88px; height: 126px; }
+      .tabs { overflow-x: auto; width: 100%; padding-bottom: 4px; }
+      .hero { padding: 14px; gap: 12px; }
+      .hero-cover { width: 76px; height: 106px; }
+      .hero-title { font-size: 17px; }
+    }
+
+    .progress-wrap {
+      background: #0e121a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      margin-top: 2px;
+    }
+    .progress-bar-bg {
+      height: 6px;
+      background: #222b3a;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 5px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4f8cff, #2ec486);
+      transition: width 0.3s;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .mini-btn {
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 6px;
+    }
+    .path-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #86efac;
+      background: rgba(46, 196, 134, 0.1);
+      padding: 4px 8px;
+      border-radius: 6px;
+      word-break: break-all;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 640px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px;
+    }
+    .modal h3 { margin: 0 0 14px; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+    .form-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 13px; }
+    .form-row label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+    .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+    /* Reader Overlay */
+    .reader-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: #07090c;
+      display: none;
+      flex-direction: column;
+    }
+    .reader-overlay.open { display: flex; }
+    .reader-top {
+      padding: 10px 16px;
+      background: rgba(15, 19, 27, 0.92);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .reader-body {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .reader-body.scroll-mode img {
+      width: 100%;
+      max-width: 920px;
+      display: block;
+    }
+    .reader-body.page-mode {
+      justify-content: center;
+      padding: 10px;
+    }
+    .reader-body.page-mode img {
+      max-width: 100%;
+      max-height: calc(100vh - 70px);
+      object-fit: contain;
+    }
+    .empty-box {
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      padding: 38px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" onclick="goHome()">
+        <span>📚 EH 作者漫画库</span>
+        <span class="brand-badge">115 云缓存 + AI 追更</span>
+      </div>
+      <div class="push-bar">
+        <input id="pushInput" class="grow" placeholder="粘贴 E 站画廊链接解析作者并收藏（如 https://e-hentai.org/g/...）" />
+        <button id="pushBtn" class="primary">解析链接</button>
+      </div>
+      <button id="addAuthorManualBtn" title="直接输入作者英文标签添加">➕ 添加作者</button>
+      <button id="scanCacheBtn" title="刷新 115 挂载并将 /vol02/.../漫画 中新增压缩包解压挪移到漫画库">📦 扫描暂存归档</button>
+      <button id="scanLibBtn" title="反向扫描 /vol1/1000/漫画 中已有的本地漫画文件夹并关联为已缓存">📁 关联本地已有漫画</button>
+      <button class="ai-btn" onclick="openAiChatModal()" title="直接用自然语言向 AI 提需求（排查重复、追更偏好、推荐本子等）">💬 AI 对话</button>
+      <button id="openSettingsBtn">⚙️ 库与 AI 设置</button>
+      <input id="tokenInput" class="token" type="text" placeholder="API_TOKEN" style="display:none;" />
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toastBar" class="toast-bar">
+      <span id="toastText"></span>
+      <button class="mini-btn" onclick="hideToast()">关闭</button>
+    </div>
+
+    <!-- Spotlight box after pasting a gallery link -->
+    <div id="spotlightBox" class="spotlight" style="display:none;"></div>
+
+    <!-- VIEW 1: HOME AUTHOR WALL -->
+    <section id="homeView">
+      <div class="sec-head">
+        <div>
+          <div class="sec-title">⭐ 收藏的作者库 <span id="authorCountSub" class="sub"></span></div>
+          <div class="sub">点击作者封面进入已缓存 / 未缓存作品库；粘贴任意画廊链接即可提取作者标签一键收藏</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="authorRatingFilter" onchange="setAuthorRatingFilter(this.value)" style="width:auto; min-width:130px; padding:6px 10px; font-size:12.5px;">
+            <option value="all">★ 全部评分作者</option>
+            <option value="gte4">★ ≥ 4 星 (4~5星)</option>
+            <option value="gt4">★ 高于 4 星 (仅5星)</option>
+            <option value="gte3">★ ≥ 3 星</option>
+            <option value="rated">★ 仅已评分</option>
+            <option value="unrated">☆ 仅未评分</option>
+          </select>
+          <button onclick="loadAuthors()">🔄 刷新列表</button>
+        </div>
+      </div>
+      <div id="authorGrid" class="author-grid"></div>
+    </section>
+
+    <!-- VIEW 2: AUTHOR DETAIL -->
+    <section id="authorView" style="display:none;">
+      <div style="margin-bottom:12px;">
+        <button onclick="goHome()">← 返回作者库首页</button>
+      </div>
+      <div id="authorHero" class="hero"></div>
+      <div id="aiReportContainer"></div>
+
+      <div class="tabs-bar">
+        <div class="tabs">
+          <button id="tabCachedBtn" class="tab-btn active" onclick="switchAuthorTab('cached')">📚 已缓存 / 缓存中 (<span id="cntCached">0</span>)</button>
+          <button id="tabUncachedBtn" class="tab-btn" onclick="switchAuthorTab('uncached')">☁️ 未缓存作品 (<span id="cntUncached">0</span>)</button>
+          <button id="tabWorksBtn" class="tab-btn" onclick="switchAuthorTab('works')">📖 作品列表 (<span id="cntCanonical">0</span>)</button>
+        </div>
+        <div class="filter-group">
+          <div style="display:inline-flex; align-items:center; gap:6px;">
+            <span class="sub">修正筛选:</span>
+            <div class="seg-group" id="uncFilterGroup">
+              <button type="button" class="seg-btn active" data-val="uncensored" onclick="setUncFilter('uncensored')">无修正</button>
+              <button type="button" class="seg-btn" data-val="all" onclick="setUncFilter('all')">不限</button>
+              <button type="button" class="seg-btn" data-val="censored" onclick="setUncFilter('censored')">不带无修正</button>
+            </div>
+          </div>
+          <label id="langFilterWrap" style="display:none; font-size:13px; cursor:pointer; user-select:none;">
+            <input type="checkbox" id="onlyChineseChk" checked onchange="renderAuthorWorks()" />
+            🇨🇳 仅显示中文作品
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:5px; font-size:13px; cursor:pointer; user-select:none;" title="将同一系列明显关联的 1+2 / 前后篇折叠成一张系列卡">
+            <input type="checkbox" id="foldSeriesChk" checked onchange="renderAuthorWorks()" />
+            📚 系列归类
+          </label>
+          <select id="workSortSelect" onchange="renderAuthorWorks()" style="width:auto; min-width:142px; padding:6px 10px; font-size:12.5px;" title="切换作者下方作品排序方式">
+            <option value="posted_desc">🕒 发布时间 (新→旧)</option>
+            <option value="posted_asc">🕒 发布时间 (旧→新)</option>
+            <option value="created_desc">📅 添加日期 (新→旧)</option>
+            <option value="created_asc">📅 添加日期 (旧→新)</option>
+            <option value="title_asc">🔤 按名字 (A→Z / 音序)</option>
+            <option value="title_desc">🔤 按名字 (倒序)</option>
+            <option value="pages_desc">📄 按页数 (多→少)</option>
+          </select>
+          <input id="workSearchInput" placeholder="搜索标题 / 原始标签 / 自改标签..." oninput="renderAuthorWorks()" style="width:200px;" />
+        </div>
+      </div>
+
+      <div id="authorWorksGrid" class="work-grid"></div>
+    </section>
+  </main>
+
+  <!-- AI CHAT ASSISTANT FLOATING PANEL (Translucent & Freely Draggable) -->
+  <div id="aiChatModal" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:1200;">
+    <div id="aiChatWindow" style="pointer-events:auto; position:fixed; right:24px; bottom:24px; width:420px; max-width:94vw; max-height:82vh; display:flex; flex-direction:column; padding:12px 14px; border-radius:16px; background:rgba(15,23,42,0.68); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border:1px solid rgba(148,163,184,0.34); box-shadow:0 14px 40px rgba(0,0,0,0.45); resize:both; overflow:hidden;">
+      <div id="aiChatDragBar" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; cursor:grab; user-select:none; padding-bottom:6px; border-bottom:1px solid rgba(148,163,184,0.2);">
+        <span style="font-size:14px; font-weight:700;">💬 AI 对话（可拖挪位置） <span id="aiChatContextBadge" class="tag" style="font-weight:500;"></span></span>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <input type="range" id="aiChatAlphaRange" min="0.28" max="0.95" step="0.05" value="0.68" title="调整面板透明度" oninput="setAiChatOpacity(this.value)" style="width:62px; padding:0; cursor:pointer;" />
+          <button type="button" class="mini-btn" onclick="toggleAiChatMinimize()" title="收起/展开">—</button>
+          <button type="button" class="mini-btn" onclick="closeAiChatModal()">✕</button>
+        </div>
+      </div>
+      <div id="aiChatBodyWrap" style="display:flex; flex-direction:column; flex:1; min-height:0;">
+        <div class="preset-bar" style="margin-bottom:8px;">
+          <button type="button" class="mini-btn" onclick="sendAiChatPreset('请结合图像哈希对比结果，帮我检查当前作者或库里有没有重复本子或误合集？')">🖼️ 哈希查重对比</button>
+          <button type="button" class="mini-btn" onclick="sendAiChatPreset('把当前作者跑一遍 AI 深度去重和 1+2 系列识别')">✨ 立即哈希去重</button>
+          <button type="button" class="mini-btn" onclick="sendAiChatPreset('把 AI 追更默认偏好改成：只追更中文＋无修正作品，追更前先增量同步')">⚙️ 设为中文无修正追更</button>
+          <button type="button" class="mini-btn" onclick="sendAiChatPreset('帮我按当前作者找出还没缓存的中文无修正作品，告诉我值得追更的理由')">🔍 找遗漏可追作品</button>
+        </div>
+        <div id="aiChatHistoryBox" style="flex:1; min-height:170px; max-height:42vh; overflow-y:auto; padding:10px; border:1px solid rgba(148,163,184,0.22); border-radius:10px; background:rgba(0,0,0,0.20); display:flex; flex-direction:column; gap:8px;"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:8px 0 6px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
+            <input type="checkbox" id="aiChatAutoExec" checked style="width:auto;" />
+            允许 AI 自动执行安全操作
+          </label>
+          <button type="button" class="mini-btn" onclick="clearAiChatHistory()">清空对话</button>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <input id="aiChatInput" class="grow" placeholder="输入你的需求..." onkeydown="if(event.key==='Enter') sendAiChat()" />
+          <button id="aiChatSendBtn" type="button" class="primary ai-btn" onclick="sendAiChat()">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>
+        <span>⚙️ 漫画库、115 网盘与 AI 追更设置</span>
+        <button class="mini-btn" onclick="closeSettings()">✕</button>
+      </h3>
+      <div class="form-row">
+        <label>解压归档目标目录（漫画最终存放路径，自动按 &lt;作者&gt;/&lt;作品&gt; 归档）</label>
+        <input id="cfgLibraryDir" placeholder="/vol1/1000/漫画" />
+      </div>
+      <div class="form-row">
+        <label>115 网盘挂载暂存目录（飞牛 rclone 挂载路径）</label>
+        <input id="cfgCache115Dir" placeholder="/mnt/115/comics" />
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="cfgAutoArchive" checked />
+        <label for="cfgAutoArchive">115 离线完成后自动解压并挪移到目标目录</label>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="cfgDeleteAfter" checked />
+        <label for="cfgDeleteAfter">解压归档成功后自动清理 115 暂存目录中的原压缩包</label>
+      </div>
+      <div class="form-row">
+        <label>115 网盘 Cookie <span id="cfg115Status" style="color:#6ee7b7;"></span></label>
+        <input id="cfg115Cookie" placeholder="留空保持现有已复用的飞牛 115 Cookie 不变；如需更换可在此粘贴" />
+      </div>
+      <div class="form-row">
+        <label>E-Hentai / ExHentai Cookie <span id="cfgEhCookieStatus" style="color:#6ee7b7;"></span></label>
+        <input id="cfgEhCookie" type="password" placeholder="含 ipb_member_id=...; ipb_pass_hash=...; igneous=...（支持里站；留空不变）" />
+      </div>
+      <div class="form-row" style="padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:rgba(168,85,247,0.06);">
+        <label style="color:#c4b5fd; margin-bottom:8px;">🤖 AI 一键追更默认偏好</label>
+        <div class="check-row"><input type="checkbox" id="cfgAiChaseZh" checked /><label for="cfgAiChaseZh">仅追更带「中文」标签作品</label></div>
+        <div class="check-row"><input type="checkbox" id="cfgAiChaseUnc" checked /><label for="cfgAiChaseUnc">仅追更带「无修正」作品</label></div>
+        <div class="check-row"><input type="checkbox" id="cfgAiChaseSync" checked /><label for="cfgAiChaseSync">AI 追更前自动先增量同步 E 站最新目录</label></div>
+        <div class="check-row"><input type="checkbox" id="cfgAiChaseAutoPush" /><label for="cfgAiChaseAutoPush">AI 分析完成后自动将推荐新作推入 115 云下载</label></div>
+      </div>
+      <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+      <div class="form-row">
+        <label>AI 接口快捷预设（支持云端 API 与局域网本地 AI：Ollama / LM Studio / vLLM）</label>
+        <div class="preset-bar">
+          <button type="button" class="mini-btn" onclick="fillLocalAiPreset(11434, 'qwen2.5:14b')">💻 电脑 Ollama</button>
+          <button type="button" class="mini-btn" onclick="fillLocalAiPreset(1234, 'local-model')">💻 电脑 LM Studio</button>
+          <button type="button" class="mini-btn" onclick="fillAiPreset('http://host.docker.internal:11434/v1', 'qwen2.5:7b')">🖥️ 飞牛本机 Ollama</button>
+          <button type="button" class="mini-btn" onclick="fillAiPreset('https://api.deepseek.com/v1', 'deepseek-chat')">DeepSeek</button>
+          <button type="button" class="mini-btn" onclick="fillAiPreset('https://api.siliconflow.cn/v1', 'deepseek-ai/DeepSeek-V3')">硅基流动</button>
+          <button type="button" class="mini-btn" onclick="fillAiPreset('https://api.openai.com/v1', 'gpt-4o-mini')">OpenAI</button>
+          <button type="button" class="mini-btn" onclick="fillAiPreset('https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash')">Gemini</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>AI Base URL（本地电脑请填电脑局域网 IP，如 http://192.168.0.x:11434/v1）</label>
+        <input id="cfgAiBaseUrl" placeholder="例如 http://192.168.0.x:11434/v1 或 https://api.deepseek.com/v1" />
+      </div>
+      <div class="form-row">
+        <label>AI API Key <span class="sub">(本地 Ollama / LM Studio 可留空)</span> <span id="cfgAiKeyStatus" style="color:#6ee7b7;"></span></label>
+        <input id="cfgAiKey" type="password" placeholder="sk-... (本地 AI 可留空；已保存时留空代表不修改)" />
+      </div>
+      <div class="form-row">
+        <label>AI 模型名称 (Model)</label>
+        <div style="display:flex; gap:8px;">
+          <input id="cfgAiModel" class="grow" list="aiModelSuggestions" placeholder="例如 qwen2.5:14b / deepseek-chat" />
+          <button type="button" onclick="fetchAiModels()">🔍 获取模型</button>
+        </div>
+        <datalist id="aiModelSuggestions"></datalist>
+        <div id="aiModelListBox" class="preset-bar" style="margin-top:6px;"></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:10px; margin-top:16px;">
+        <button type="button" onclick="testAiConfig()">🔌 测试 AI 连接</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" onclick="closeSettings()">取消</button>
+          <button type="button" class="primary" onclick="saveSettings()">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MANUAL ADD AUTHOR MODAL -->
+  <div id="addAuthorModal" class="modal-backdrop">
+    <div class="modal" style="max-width:460px;">
+      <h3>
+        <span>➕ 手动添加收藏作者</span>
+        <button class="mini-btn" onclick="document.getElementById('addAuthorModal').classList.remove('open')">✕</button>
+      </h3>
+      <div class="form-row">
+        <label>标签类型</label>
+        <select id="manualAuthorNs">
+          <option value="artist">artist (画师/作者)</option>
+          <option value="group">group (社团)</option>
+          <option value="cosplayer">cosplayer (Coser)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>E 站英文标签名（例如 sinokuma suketarou）</label>
+        <input id="manualAuthorName" placeholder="输入 E 站对应的英文名" />
+      </div>
+      <div class="form-row">
+        <label>显示别名 / 日文名（可选，留空自动从作品标题提取）</label>
+        <input id="manualAuthorAlias" placeholder="例如 しのくまスケ太郎" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+        <button onclick="document.getElementById('addAuthorModal').classList.remove('open')">取消</button>
+        <button class="primary" id="manualAuthorSubmitBtn" onclick="submitManualAuthor()">收藏并从 E 站拉取作品</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OFFICIAL LINKS EDITOR MODAL -->
+  <div id="officialLinksModal" class="modal-backdrop">
+    <div class="modal" style="max-width:540px;">
+      <h3>
+        <span>🌐 绑定 / 编辑作者与社团正版主页</span>
+        <button class="mini-btn" onclick="closeOfficialLinksModal()">✕</button>
+      </h3>
+      <div class="sub" style="margin-bottom:12px;">
+        每行填写一条正版链接（支持直接粘贴网址，或 <code>名称 | 网址</code>，系统会自动识别 DLsite、FANZA、Pixiv、FANBOX、Fantia、BOOTH、Ci-en、X 等平台图标）：
+      </div>
+      <div class="form-row">
+        <textarea id="officialLinksTextarea" rows="6" placeholder="https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG01018452.html&#10;X 主号 | https://x.com/xxx&#10;https://www.pixiv.net/users/12345"></textarea>
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:8px;">
+        <button type="button" onclick="probeOfficialLinks(this)">🔎 自动探测 DLsite 社团主页</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" onclick="closeOfficialLinksModal()">取消</button>
+          <button type="button" class="primary" onclick="saveOfficialLinksModal()">保存正版链接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM TAGS & AI DECENSORED MODAL -->
+  <div id="customTagModal" class="modal-backdrop">
+    <div class="modal" style="max-width:500px;">
+      <h3>
+        <span>🏷️ 编辑自改无修正状态与自定义标签</span>
+        <button class="mini-btn" onclick="closeCustomTagModal()">✕</button>
+      </h3>
+      <div id="ctModalTitle" class="sub" style="margin-bottom:12px;"></div>
+      <div class="form-row">
+        <label>无修正状态（与 E 站原始标签独立区分，刷新作品绝不覆盖）</label>
+        <select id="ctUncensoredSelect">
+          <option value="">跟随 E 站原始标签（不做自改覆盖）</option>
+          <option value="ai_decensored">✨ 自改 · AI重绘无修正（去马赛克精修）</option>
+          <option value="manual_uncensored">🛠️ 自改 · 手动替换无修正</option>
+          <option value="force_censored">🚫 自标 · 强制归为有修正（排除出无修正列表）</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>自定义标签（多个标签用逗号或空格分隔，单独显示在「自定:」行）</label>
+        <input id="ctTagsInput" placeholder="例如：AI重绘去码, 个人精修, 精选" />
+        <div class="preset-bar" style="margin-top:6px;">
+          <button type="button" class="mini-btn" onclick="appendQuickCustomTag('AI重绘去码')">+ AI重绘去码</button>
+          <button type="button" class="mini-btn" onclick="appendQuickCustomTag('无马赛克精修')">+ 无马赛克精修</button>
+          <button type="button" class="mini-btn" onclick="appendQuickCustomTag('待AI重绘')">+ 待AI重绘</button>
+          <button type="button" class="mini-btn" onclick="appendQuickCustomTag('精选收藏')">+ 精选收藏</button>
+        </div>
+      </div>
+      <div class="sub" style="margin-bottom:12px;">
+        💡 提示：你直接修改飞牛 <code>/vol1/1000/漫画/</code> 目录下的图片（比如用 AI 重绘替换带码图）完全没问题，在线阅读器会自动按最新修改时间读取新图，不会读旧缓存。
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" onclick="closeCustomTagModal()">取消</button>
+        <button type="button" class="primary" onclick="saveCustomTagModal()">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BUILT-IN MANGA READER -->
+  <div id="readerOverlay" class="reader-overlay">
+    <div class="reader-top">
+      <div id="readerTitle" style="font-size:14px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button class="mini-btn" onclick="openReaderCatalogModal()">📚 选集（跨作者）</button>
+        <button class="mini-btn" onclick="jumpReaderRelative(1)">⏭️ 下一本</button>
+        <button id="readerAutoNextBtn" class="mini-btn" onclick="toggleReaderAutoNext()">🔁 自动连播: 开</button>
+        <button id="readerManageBtn" class="mini-btn" onclick="toggleReaderManageMode()">🗑️ 删减广告页</button>
+        <button id="readerModeBtn" class="mini-btn" onclick="toggleReaderMode()">切换：单页翻页</button>
+        <span id="readerPageIndicator" class="sub" style="display:none;"></span>
+        <button id="readerPrevBtn" class="mini-btn" style="display:none;" onclick="stepReaderPage(-1)">上一页</button>
+        <button id="readerNextBtn" class="mini-btn" style="display:none;" onclick="stepReaderPage(1)">下一页</button>
+        <button id="readerDeleteConfirmBtn" class="mini-btn danger" style="display:none;" onclick="deleteSelectedReaderPages()">删除所选 (0)</button>
+        <button class="mini-btn danger" onclick="closeReader()">关闭阅读</button>
+      </div>
+    </div>
+    <div id="readerBody" class="reader-body scroll-mode"></div>
+    <div id="readerCatalogModal" class="modal-backdrop" style="z-index:110;">
+      <div class="modal" style="max-width:680px; max-height:82vh; overflow-y:auto;">
+        <h3>
+          <span>📚 跨作者已缓存选集</span>
+          <button class="mini-btn" onclick="document.getElementById('readerCatalogModal').classList.remove('open')">✕</button>
+        </h3>
+        <input id="readerCatalogFilter" placeholder="搜索作者或作品标题..." oninput="renderReaderCatalogList()" style="margin-bottom:10px;" />
+        <div id="readerCatalogBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TAG_GROUPS = [
+      { key: "language", label: "语言", cls: "lng" },
+      { key: "parody", label: "原作", cls: "" },
+      { key: "character", label: "角色", cls: "chr" },
+      { key: "group", label: "社团", cls: "grp" },
+      { key: "artist", label: "作者", cls: "art" },
+      { key: "cosplayer", label: "Coser", cls: "cos" },
+      { key: "female", label: "女性", cls: "fem" },
+      { key: "male", label: "男性", cls: "mal" },
+      { key: "misc", label: "其他", cls: "" }
+    ];
+
+    let authorsList = [];
+    let currentAuthor = null;
+    let currentOfficialInfo = null;
+    let currentWorks = [];
+    let currentCanonicalWorks = [];
+    let currentSeriesWorks = [];
+    let currentTab = "cached";
+    let uncFilterMode = "uncensored"; // default: 无修正
+    let editingCustomGid = 0;
+    let readerGid = 0;
+    let readerTitle = "";
+    let readerPages = [];
+    let readerMode = "scroll";
+    let readerIdx = 0;
+    let showOfficialTools = false;
+    let readerCatalogItems = [];
+    let readerCatalogAuthors = [];
+    let readerAutoNext = true;
+    let readerAutoNextCooldown = 0;
+    let authorRatingFilter = "all";
+    let aiChatMessages = [];
+    let readerManageMode = false;
+    let readerSelectedSet = new Set();
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlToken = urlParams.get("token");
+    if (urlToken) {
+      localStorage.setItem("eh_bridge_token", urlToken.trim());
+    }
+
+    const tokenInput = document.getElementById("tokenInput");
+    tokenInput.value = localStorage.getItem("eh_bridge_token") || "";
+    tokenInput.addEventListener("input", () => {
+      localStorage.setItem("eh_bridge_token", tokenInput.value.trim());
+      loadAuthors();
+    });
+
+    fetch("/api/health")
+      .then(r => r.json())
+      .then(d => {
+        if (d && d.auth_required) {
+          tokenInput.style.display = "";
+        }
+      })
+      .catch(() => {});
+
+    function headers() {
+      const h = { "Content-Type": "application/json" };
+      const tk = tokenInput.value.trim();
+      if (tk) h["X-API-Key"] = tk;
+      return h;
+    }
+
+    function esc(str) {
+      return String(str || "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function showToast(msg, cls = "") {
+      const bar = document.getElementById("toastBar");
+      document.getElementById("toastText").textContent = msg;
+      bar.className = "toast-bar show " + cls;
+    }
+
+    function hideToast() {
+      document.getElementById("toastBar").className = "toast-bar";
+    }
+
+    async function apiFetch(path, opts = {}) {
+      const res = await fetch(path, { ...opts, headers: { ...headers(), ...(opts.headers || {}) } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `请求失败 (${res.status})`);
+      }
+      return data;
+    }
+
+    function renderUncensoredBadge(item) {
+      const c = item.custom_uncensored || "";
+      if (c === "ai_decensored") {
+        return '<span class="tag unc-ai" style="margin-right:5px;" title="你在本地通过 AI 重绘去码后标记的无修正版本">✨ 自改·AI无修正</span>';
+      }
+      if (c === "manual_uncensored") {
+        return '<span class="tag unc-manual" style="margin-right:5px;" title="你手动标记的无修正版本">🛠️ 自改·无修正</span>';
+      }
+      if (c === "force_censored") {
+        return '<span class="tag unc-cens" style="margin-right:5px;">🚫 自标·有码</span>';
+      }
+      if (item.is_uncensored) {
+        const label = item.uncensored_type === "decensored" ? "🟢 原版去码" : "🟢 原版无修正";
+        return `<span class="tag unc-orig" style="margin-right:5px;" title="E 站原始标签自带无修正">${label}</span>`;
+      }
+      return "";
+    }
+
+    function renderTagRows(item) {
+      const rows = [];
+      const customTags = item.custom_tags || [];
+      const cUnc = item.custom_uncensored || "";
+      const customPills = [];
+      if (cUnc === "ai_decensored") customPills.push('<span class="tag unc-ai">✨ AI重绘无修正</span>');
+      else if (cUnc === "manual_uncensored") customPills.push('<span class="tag unc-manual">🛠️ 手动无修正</span>');
+      else if (cUnc === "force_censored") customPills.push('<span class="tag unc-cens">🚫 强制标为有码</span>');
+      for (const ct of customTags) {
+        customPills.push(`<span class="tag custom-pill">${esc(ct)}</span>`);
+      }
+      if (customPills.length > 0) {
+        rows.push(`<div class="tag-row"><span class="tag-label" style="color:#fcd34d;font-weight:600;">自定:</span><div class="tags">${customPills.join("")}</div></div>`);
+      }
+
+      const tags = item.tags_zh || item.tags || {};
+      const origRows = TAG_GROUPS
+        .filter(g => (tags[g.key] || []).length > 0)
+        .map(g => {
+          const pills = (tags[g.key] || [])
+            .map(v => `<span class="tag ${g.cls}">${esc(v)}</span>`)
+            .join("");
+          return `<div class="tag-row"><span class="tag-label">${g.label}:</span><div class="tags">${pills}</div></div>`;
+        });
+      return rows.concat(origRows).join("");
+    }
+
+    function renderWorkCardHtml(item, opts = {}) {
+      const st = item.cache_state || "uncached";
+      const hash = item.torrent_hash || "";
+      const magnet = hash ? `magnet:?xt=urn:btih:${hash}` : "";
+      const torrentUrl = hash ? `https://ehtracker.org/get/${item.gid}/${hash}.torrent` : "";
+
+      let progressHtml = "";
+      if (st === "downloading_115" || st === "ready_to_archive" || st === "archiving") {
+        const pct = st === "downloading_115" ? (item.progress_115 || 0) : 100;
+        progressHtml = `
+          <div class="progress-wrap">
+            <div style="display:flex; justify-content:space-between; font-size:12px;">
+              <span style="color:#93c5fd;">${esc(item.torrent_status || "115 处理中...")}</span>
+              <span>${pct}%</span>
+            </div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      } else if (st === "error") {
+        progressHtml = `<div class="sub" style="color:var(--err);">${esc(item.torrent_status || "处理异常")}</div>`;
+      }
+
+      let pathHtml = "";
+      if (st === "cached" && item.local_path) {
+        pathHtml = `<div class="path-badge">📁 ${esc(item.local_path)}</div>`;
+      }
+
+      const btns = [];
+      if (st === "cached" && item.local_path) {
+        btns.push(`<button class="mini-btn ok-btn" onclick="openReader(${item.gid})">📖 在线阅读</button>`);
+      }
+      if (hash && st !== "cached") {
+        const label = st === "downloading_115" ? "🔄 重新推送 115" : "☁️ 推送 115 缓存";
+        btns.push(`<button class="mini-btn primary" onclick="cacheWork115(${item.gid}, this)">${label}</button>`);
+      }
+      if (st === "ready_to_archive" || st === "downloading_115" || st === "error") {
+        btns.push(`<button class="mini-btn" onclick="manualArchiveWork(${item.gid}, this)">📦 立即解压挪移</button>`);
+      }
+      if (hash) {
+        btns.push(`<button class="mini-btn" onclick="copyText('${esc(magnet)}', '已复制磁力链接')">复制磁力</button>`);
+        btns.push(`<a class="mini-btn" style="background:#212938; border:1px solid var(--border); color:var(--text);" href="${esc(torrentUrl)}" target="_blank" rel="noreferrer">种子 .torrent</a>`);
+      } else {
+        btns.push(`<span class="sub">无可用种子</span>`);
+      }
+      if (opts.allowSetCover && currentAuthor) {
+        btns.push(`<button class="mini-btn" onclick="setAsAuthorCover(${item.gid})">🖼️ 设为作者封面</button>`);
+      }
+      if (item.custom_uncensored !== "ai_decensored") {
+        btns.push(`<button class="mini-btn" style="border-color:rgba(251,191,36,0.45);color:#fde68a;" onclick="quickMarkAiUncensored(${item.gid})">✨ 标为AI无修正</button>`);
+      }
+      btns.push(`<button class="mini-btn" onclick="openCustomTagModal(${item.gid})">🏷️ 自定义标签</button>`);
+      btns.push(`<button class="mini-btn danger" onclick="deleteSingleGallery(${item.gid}, '${esc((item.title_jpn || item.title || '').slice(0, 40))}', ${st === 'cached'})">🗑️ 删除</button>`);
+
+      return `
+        <div class="work-card">
+          <img class="work-cover" src="/api/cover/${item.gid}" alt="cover" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <div class="work-meta">
+            <div class="work-title">
+              ${item.is_chinese ? '<span class="tag lng" style="margin-right:5px;">中文</span>' : ''}
+              ${renderUncensoredBadge(item)}
+              <a href="${esc(item.source_url)}" target="_blank" rel="noreferrer">${esc(item.title_jpn || item.title)}</a>
+            </div>
+            ${item.title_jpn && item.title ? `<div class="sub" style="display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;">${esc(item.title)}</div>` : ""}
+            <div class="sub">[${esc(item.category)}] · ${esc(item.filecount || 0)} 页 · ★${esc(item.rating || "-")} · ${esc(item.torrent_size || "")}</div>
+            ${progressHtml}
+            ${pathHtml}
+            <div class="tag-groups">${renderTagRows(item)}</div>
+            <div class="actions">${btns.join("")}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Home Author Wall ---------- */
+    async function loadAuthors() {
+      try {
+        const data = await apiFetch("/api/authors");
+        authorsList = data.items || [];
+        document.getElementById("authorCountSub").textContent = `(${authorsList.length} 位作者)`;
+        renderAuthorGrid();
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function setAuthorRatingFilter(val) {
+      authorRatingFilter = val || "all";
+      renderAuthorGrid();
+    }
+
+    function renderAuthorGrid() {
+      const grid = document.getElementById("authorGrid");
+      const filtered = authorsList.filter(a => {
+        const r = Number(a.rating || 0);
+        if (authorRatingFilter === "gte4") return r >= 4;
+        if (authorRatingFilter === "gt4") return r > 4;
+        if (authorRatingFilter === "gte3") return r >= 3;
+        if (authorRatingFilter === "rated") return r > 0;
+        if (authorRatingFilter === "unrated") return r === 0;
+        return true;
+      });
+      document.getElementById("authorCountSub").textContent =
+        authorRatingFilter === "all"
+          ? `(${authorsList.length} 位作者)`
+          : `(显示 ${filtered.length} / ${authorsList.length} 位作者)`;
+      if (!filtered.length) {
+        grid.innerHTML = `
+          <div class="empty-box" style="grid-column: 1 / -1;">
+            <div style="font-size:16px; font-weight:600; color:var(--text); margin-bottom:8px;">${authorsList.length ? "当前星级筛选下暂无作者" : "还没有收藏的作者"}</div>
+            <div>${authorsList.length ? "可将右上角评分筛选切换为「全部评分作者」查看完整列表" : "在顶部输入框粘贴任意 E-Hentai 画廊链接并点击「解析链接」，即可识别画师/社团并一键收藏入库！"}</div>
+          </div>
+        `;
+        return;
+      }
+      grid.innerHTML = filtered.map(a => {
+        const st = a.stats || {};
+        const coverSrc = a.cover_gid ? `/api/cover/${a.cover_gid}` : "";
+        const displayName = a.alias || a.name;
+        const nsLabel = a.ns === "artist" ? "画师" : (a.ns === "group" ? "社团" : "Coser");
+        const rating = Number(a.rating || 0);
+        const starsPill = rating > 0 ? `<span class="stat-pill" style="background:rgba(251,191,36,0.2);color:#fde68a;">★ ${rating}.0</span>` : "";
+        return `
+          <div class="author-card" onclick="openAuthor('${esc(a.id)}')">
+            <div class="author-cover-wrap">
+              ${coverSrc ? `<img src="${coverSrc}" alt="${esc(displayName)}" loading="lazy" />` : ""}
+              <span class="author-ns-pill">${nsLabel}</span>
+              ${rating > 0 ? `<span class="author-ns-pill" style="left:auto; right:10px; background:rgba(245,158,11,0.88); color:#fff; font-weight:700;">★ ${rating}</span>` : ""}
+            </div>
+            <div class="author-body">
+              <div class="author-name" title="${esc(displayName)}">${esc(displayName)}</div>
+              <div class="author-raw" title="${esc(a.id)}">${a.primary_circle ? `🏛️ ${esc(a.primary_circle)} · ` : ""}${esc(a.name)}</div>
+              <div class="author-stats">
+                ${starsPill}
+                <span class="stat-pill cached">已归档 ${st.cached || 0}</span>
+                ${st.downloading ? `<span class="stat-pill dl">缓存中 ${st.downloading}</span>` : ""}
+                <span class="stat-pill zh">未缓存中文 ${st.uncached_chinese || 0}</span>
+                ${a.official_link_count ? `<span class="stat-pill" style="background:rgba(16,185,129,0.14);color:#a7f3d0;">🌐 正版 ${a.official_link_count}</span>` : ""}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function goHome() {
+      currentAuthor = null;
+      document.getElementById("authorView").style.display = "none";
+      document.getElementById("homeView").style.display = "block";
+      loadAuthors();
+    }
+
+    /* ---------- Parse Link & Favorite Author ---------- */
+    async function doParseLink() {
+      const input = document.getElementById("pushInput");
+      const text = input.value.trim();
+      if (!text) return;
+      const btn = document.getElementById("pushBtn");
+      btn.disabled = true;
+      showToast("正在通过 SNI 前置解析画廊信息...");
+      try {
+        const res = await apiFetch("/api/push", {
+          method: "POST",
+          body: JSON.stringify({ text })
+        });
+        showToast(res.message || "解析成功", "ok");
+        input.value = "";
+        renderSpotlight(res.data, res.candidate_authors || []);
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderSpotlight(gal, candidates) {
+      const box = document.getElementById("spotlightBox");
+      const candBtns = candidates.map(c => {
+        const label = c.alias ? `${c.alias} (${c.ns}:${c.name})` : `${c.ns}:${c.name}`;
+        return `<button class="primary" onclick="favoriteAuthor('${esc(c.ns)}', '${esc(c.name)}', '${esc(c.alias)}', ${gal.gid}, this)">⭐ 收藏作者：${esc(label)} 并拉取作品库</button>`;
+      }).join("");
+
+      box.innerHTML = `
+        <div class="spotlight-head">
+          <span>✨ 已解析画廊（可一键收藏该作者建立作品库，或直接缓存此本）</span>
+          <button class="mini-btn" onclick="document.getElementById('spotlightBox').style.display='none'">收起</button>
+        </div>
+        ${renderWorkCardHtml(gal, { allowSetCover: false })}
+        <div class="fav-candidates">
+          <span class="sub">检测到的创作者标签：</span>
+          ${candBtns || '<span class="sub">该画廊未标注 artist/group/cosplayer 标签</span>'}
+        </div>
+      `;
+      box.style.display = "block";
+    }
+
+    async function favoriteAuthor(ns, name, alias, coverGid, btnEl) {
+      if (btnEl) btnEl.disabled = true;
+      showToast(`正在收藏 ${alias || name} 并从 E 站同步该作者全部作品...`);
+      try {
+        const res = await apiFetch("/api/authors", {
+          method: "POST",
+          body: JSON.stringify({ ns, name, alias, cover_gid: coverGid, max_pages: 3 })
+        });
+        showToast(`✅ 已收藏作者并同步了 ${res.synced_count} 部作品！`, "ok");
+        await loadAuthors();
+        if (res.author && res.author.id) {
+          await openAuthor(res.author.id);
+        }
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    }
+
+    /* ---------- Author Detail View ---------- */
+    async function openAuthor(authorId, keepTab = false) {
+      try {
+        const data = await apiFetch(`/api/authors/${encodeURIComponent(authorId)}/works`);
+        currentAuthor = data.author;
+        currentOfficialInfo = data.official_info || null;
+        currentWorks = data.items || [];
+        currentCanonicalWorks = data.canonical_works || [];
+        currentSeriesWorks = data.series_works || [];
+        if (!keepTab) {
+          const hasCached = currentWorks.some(w => w.cache_state && w.cache_state !== "uncached");
+          currentTab = hasCached ? "cached" : "works";
+        }
+        document.getElementById("homeView").style.display = "none";
+        document.getElementById("authorView").style.display = "block";
+        renderAuthorHero();
+        renderAiReport();
+        updateTabButtons();
+        renderAuthorWorks();
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function renderAuthorHero() {
+      const a = currentAuthor;
+      const info = currentOfficialInfo || {};
+      const coverSrc = a.cover_gid ? `/api/cover/${a.cover_gid}` : "";
+      const displayName = a.alias ? `${a.alias} (${a.name})` : a.name;
+      const ehUrl = `https://e-hentai.org/?f_search=${encodeURIComponent(a.ns + ':"' + a.name + '$"')}`;
+
+      // 1. Related Circles / Teams or Member Artists
+      const relList = info.related_creators || [];
+      let relHtml = "";
+      if (relList.length > 0) {
+        const roleTitle = relList[0].role_label || "关联团队";
+        const chips = relList.map(r => {
+          const rTitle = r.alias ? `${r.alias} (${r.name})` : r.name;
+          const jumpBtn = r.is_favorited
+            ? `<button class="mini-btn" style="padding:2px 7px;" onclick="openAuthor('${esc(r.id)}')">进入库 →</button>`
+            : `<button class="mini-btn primary" style="padding:2px 7px;" onclick="favoriteAuthor('${esc(r.ns)}', '${esc(r.name)}', '${esc(r.alias)}', ${a.cover_gid || 0}, this)">⭐ 收藏社团库</button>`;
+          return `<span class="team-chip">🏛️ ${esc(rTitle)} <span class="sub">(${r.work_count}作)</span> ${jumpBtn}</span>`;
+        }).join("");
+        relHtml = `<div class="hub-row"><span class="hub-label">${esc(roleTitle)}:</span>${chips}</div>`;
+      }
+
+      // 2. Direct Verified / User-Bound Official Links
+      const directLinks = info.official_links || [];
+      const directPills = directLinks.map(lk =>
+        `<a class="plat-pill ${esc(lk.cls || 'plat-social')}" href="${esc(lk.url)}" target="_blank" rel="noreferrer">${esc(lk.icon || '🌐')} ${esc(lk.label)}</a>`
+      ).join("");
+      const directRowHtml = `
+        <div class="hub-row">
+          <span class="hub-label">官方主页:</span>
+          ${directPills || '<span class="sub">暂未收录直链（可点 AI 一键检索或手动绑定）</span>'}
+          <button class="mini-btn" style="background:rgba(168,85,247,0.2);border-color:rgba(168,85,247,0.45);color:#e9d5ff;" onclick="aiSearchOfficialLinks(this)">🤖 AI 一键检索</button>
+          <button class="mini-btn" onclick="probeOfficialLinks(this)" title="从 DLsite 自动探测社团 RG 主页">🔎 探测DLsite</button>
+          <button class="mini-btn" onclick="openOfficialLinksModal()">✏️ 绑定主页</button>
+        </div>
+      `;
+
+      // 3. One-Click Official Storefront Searches
+      const storeSearches = info.store_searches || [];
+      const searchPills = storeSearches.map(s =>
+        `<a class="plat-pill plat-search" href="${esc(s.url)}" target="_blank" rel="noreferrer" title="以「${esc(info.store_search_keyword || '')}」检索正版">${esc(s.icon)} ${esc(s.label)}</a>`
+      ).join("");
+      const storeRowHtml = searchPills
+        ? `<div class="hub-row"><span class="hub-label">正版检索:</span>${searchPills}</div>`
+        : "";
+
+      const introHtml = info.intro ? `<div class="intro-box">${esc(info.intro)}</div>` : "";
+      const curRating = Number(a.rating || 0);
+      const starBtnsHtml = [1, 2, 3, 4, 5].map(s =>
+        `<button type="button" class="mini-btn" style="padding:2px 7px; font-size:13px; border-color:${s <= curRating ? 'rgba(251,191,36,0.65)' : 'var(--border)'}; color:${s <= curRating ? '#fbbf24' : '#64748b'};" onclick="rateCurrentAuthor(${curRating === s ? 0 : s})" title="${curRating === s ? '点击取消评分' : `评 ${s} 星`}">${s <= curRating ? '★' : '☆'}</button>`
+      ).join("");
+
+      document.getElementById("authorHero").innerHTML = `
+        ${coverSrc ? `<img class="hero-cover" src="${coverSrc}" alt="cover" />` : ""}
+        <div class="hero-info">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div class="hero-title">${esc(displayName)}</div>
+            <div style="display:inline-flex; align-items:center; gap:4px;">
+              <span class="sub" style="margin-right:4px;">画师评分:</span>
+              ${starBtnsHtml}
+              <span class="sub" style="margin-left:4px;">${curRating > 0 ? `${curRating} 星` : '未评'}</span>
+            </div>
+          </div>
+          <div class="sub">E站标签：<a href="${ehUrl}" target="_blank" rel="noreferrer">${esc(a.id)}</a> · 共收录 ${currentWorks.length} 个画廊（去重后 ${currentCanonicalWorks.length} 部作品） ${a.last_synced_at ? "· 同步于 " + new Date(a.last_synced_at).toLocaleString() : ""} <button type="button" class="mini-btn" style="margin-left:6px;padding:1px 7px;" onclick="toggleOfficialTools()">${showOfficialTools ? '▾ 收起官方/检索' : '▸ 官方主页与检索'}</button></div>
+          ${introHtml}
+          <div class="official-hub" style="display:${showOfficialTools ? 'block' : 'none'};">
+            ${relHtml}
+            ${directRowHtml}
+            ${storeRowHtml}
+          </div>
+          <div class="hero-actions" style="margin-top:8px;">
+            <button class="primary" onclick="batchCacheZhUncensored(this)" title="筛选该作者全部中文+无修正作品，重复版本仅选体积最大的一个推送 115">⚡ 一键下载中文无修正（选最大版）</button>
+            <button onclick="syncCurrentAuthor(this, true, 5)" title="仅拉取最新新增作品，遇到已收录页自动停止">🔄 快速追更</button>
+            <button onclick="syncCurrentAuthor(this, false, 20)" title="深度翻页拉取老画师全部历史作品（最多20页）">📚 深度拉全集</button>
+            <button class="ai-btn" onclick="runAiDedup(this)" title="结合封面与已缓存内页图像哈希对比去重，并识别 1+2 系列合集">✨ AI 哈希去重 (1+2系列)</button>
+            <button class="ai-btn" onclick="runAiCheck(this)">🤖 AI 一键追更</button>
+            <button class="ai-btn" onclick="openAiChatModal(currentAuthor.id)" title="用自然语言向 AI 提需求">💬 AI 对话</button>
+            <button onclick="scanCacheDir(this)">📦 扫描 115 暂存归档</button>
+            <button class="danger" onclick="removeCurrentAuthor()">取消收藏</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function switchAuthorTab(tab) {
+      currentTab = tab;
+      updateTabButtons();
+      renderAuthorWorks();
+    }
+
+    function updateTabButtons() {
+      const cachedList = currentWorks.filter(w => w.cache_state && w.cache_state !== "uncached");
+      const uncachedList = currentWorks.filter(w => !w.cache_state || w.cache_state === "uncached");
+      document.getElementById("cntCached").textContent = cachedList.length;
+      document.getElementById("cntUncached").textContent = uncachedList.length;
+      document.getElementById("cntCanonical").textContent = currentSeriesWorks.length || currentCanonicalWorks.length;
+
+      document.getElementById("tabCachedBtn").className = "tab-btn " + (currentTab === "cached" ? "active" : "");
+      document.getElementById("tabUncachedBtn").className = "tab-btn " + (currentTab === "uncached" ? "active" : "");
+      document.getElementById("tabWorksBtn").className = "tab-btn " + (currentTab === "works" ? "active" : "");
+      document.getElementById("langFilterWrap").style.display = (currentTab === "uncached" || currentTab === "works") ? "inline-flex" : "none";
+    }
+
+    function setUncFilter(mode) {
+      uncFilterMode = mode;
+      document.querySelectorAll("#uncFilterGroup .seg-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-val") === mode);
+      });
+      renderAuthorWorks();
+    }
+
+    function renderSeriesStackCardHtml(swork) {
+      if (!swork.is_series || !swork.parts || swork.parts.length <= 1) {
+        const single = (swork.parts && swork.parts[0] && swork.parts[0].work) ? swork.parts[0].work : null;
+        return single ? renderCanonicalWorkCardHtml(single) : "";
+      }
+      const parts = swork.parts;
+      const missingGids = swork.recommended_uncached_gids || [];
+      const allSeriesGids = [];
+      parts.forEach(pt => (pt.work.variants || []).forEach(v => allSeriesGids.push(v.gid)));
+
+      const statusBadge = (swork.cached_parts_count === swork.part_count)
+        ? `<span class="tag" style="background:rgba(46,196,134,0.2);color:#6ee7b7;">✅ 全系列已缓存 (${swork.cached_parts_count}/${swork.part_count})</span>`
+        : (swork.cached_parts_count > 0
+            ? `<span class="tag" style="background:rgba(79,140,255,0.22);color:#93c5fd;">📦 已缓 ${swork.cached_parts_count}/${swork.part_count} 部</span>`
+            : `<span class="tag">☁️ 系列 ${swork.part_count} 部</span>`);
+
+      const partPillsHtml = parts.map(pt => {
+        const w = pt.work;
+        const lbl = pt.part_label || "#";
+        const cached = w.cached_variant;
+        const rec = w.recommended_cache_variant || w.best_variant;
+        const pages = (cached || rec).filecount || 0;
+        if (cached && cached.local_path) {
+          return `<button type="button" class="mini-btn ok-btn" onclick="openReader(${cached.gid})" title="${esc(w.canonical_title)}">📖 ${esc(lbl)} · ${pages}p</button>`;
+        }
+        if (w.has_downloading) {
+          return `<span class="tag" style="background:rgba(79,140,255,0.22);color:#93c5fd;">☁️ ${esc(lbl)} 缓存中</span>`;
+        }
+        if (rec && rec.torrent_hash) {
+          return `<button type="button" class="mini-btn" onclick="cacheWork115(${rec.gid}, this)" title="点击推送第 ${esc(lbl)} 部到 115：${esc(w.canonical_title)}">☁️ ${esc(lbl)} · ${pages}p</button>`;
+        }
+        return `<span class="tag">${esc(lbl)} · ${pages}p 无种子</span>`;
+      }).join("");
+
+      const partsDrawerHtml = parts.map(pt => {
+        const w = pt.work;
+        const lbl = pt.part_label || "#";
+        const cached = w.cached_variant;
+        const rec = w.recommended_cache_variant || w.best_variant;
+        const vCount = (w.variants || []).length;
+        const actionBtn = (cached && cached.local_path)
+          ? `<button class="mini-btn ok-btn" onclick="openReader(${cached.gid})">阅读</button>`
+          : (rec && rec.torrent_hash
+              ? `<button class="mini-btn primary" onclick="cacheWork115(${rec.gid}, this)">推 115 (${esc(rec.torrent_size || '')})</button>`
+              : '<span class="sub">无种子</span>');
+        const gidsJson = JSON.stringify((w.variants || []).map(v => v.gid));
+        return `
+          <div class="variant-row">
+            <div style="min-width:0; flex:1;">
+              <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-bottom:2px;">
+                <span class="tag" style="background:rgba(168,85,247,0.24);color:#e9d5ff;">第 ${esc(lbl)} 部</span>
+                ${w.effective_uncensored ? '<span class="tag unc-orig">无修正</span>' : ''}
+                ${w.has_chinese ? '<span class="tag lng">中文</span>' : ''}
+                ${vCount > 1 ? `<span class="tag">${vCount}版已去重</span>` : ''}
+                <a href="${esc((cached || rec).source_url)}" target="_blank" rel="noreferrer">${esc(w.canonical_title)}</a>
+              </div>
+              <div class="sub">优选：${(cached || rec).filecount || 0} 页 · ★${esc((cached || rec).rating || '-')} · ${esc((cached || rec).torrent_size || '无种子')}</div>
+            </div>
+            <div style="flex-shrink:0; display:flex; gap:4px; align-items:center;">
+              ${actionBtn}
+              <button class="mini-btn" onclick="openCustomTagModal(${(cached || rec).gid})" title="自定义标签">🏷️</button>
+              <button class="mini-btn danger" onclick='deleteWholeWork(${gidsJson}, ${JSON.stringify(w.canonical_title || "")})' title="删除该部">删</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const actionBtns = [];
+      if (missingGids.length) {
+        actionBtns.push(`<button class="mini-btn primary" onclick='batchCache115(${JSON.stringify(missingGids)}, this)'>⚡ 一键补齐本系列缺失 (${missingGids.length}部)</button>`);
+      }
+      actionBtns.push(`<button class="mini-btn" onclick="setAsAuthorCover(${swork.best_cover_gid})">🖼️ 设为作者封面</button>`);
+      actionBtns.push(`<button class="mini-btn danger" onclick='deleteWholeWork(${JSON.stringify(allSeriesGids)}, ${JSON.stringify(swork.series_title || "")})'>🗑️ 删除整套系列</button>`);
+
+      const repWork = (parts.find(pt => pt.work.has_cached) || parts[parts.length - 1]).work;
+      const repItem = repWork.cached_variant || repWork.recommended_cache_variant || repWork.best_variant;
+
+      return `
+        <div class="work-card" style="border-color: rgba(168, 85, 247, 0.42);">
+          <img class="work-cover" src="/api/cover/${swork.best_cover_gid}" alt="cover" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <div class="work-meta">
+            <div class="work-title">
+              <span class="tag" style="background:linear-gradient(135deg, rgba(168,85,247,0.34), rgba(79,140,255,0.32)); color:#f3e8ff; margin-right:4px; font-weight:700;">📚 系列 ${esc(swork.series_badge)}</span>
+              ${statusBadge}
+              ${swork.has_chinese ? '<span class="tag lng" style="margin-left:4px;">中文</span>' : ''}
+              ${swork.effective_uncensored ? '<span class="tag unc-orig" style="margin-left:4px;">无修正</span>' : ''}
+              <span style="margin-left:4px;">${esc(swork.series_title)}</span>
+            </div>
+            <div class="sub">共收录 ${swork.part_count} 部关联作品（累计 ${swork.total_variants_count} 个画廊）${swork.grouping_basis === 'ai-series' ? ' · 🤖 AI系列识别' : ''}</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin:4px 0;">${partPillsHtml}</div>
+            <div class="tag-groups">${renderTagRows(repItem)}</div>
+            <div class="actions">${actionBtns.join("")}</div>
+            <details class="variant-details">
+              <summary>▾ 展开全部 ${swork.part_count} 部作品与版本详情（${esc(swork.series_badge)}）</summary>
+              ${partsDrawerHtml}
+            </details>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCanonicalWorkCardHtml(work) {
+      const best = work.best_variant;
+      const rec = work.recommended_cache_variant || best;
+      const cached = work.cached_variant;
+      const dl = work.downloading_variant;
+      const variants = work.variants || [best];
+
+      let statusPill = '<span class="tag">未缓存</span>';
+      if (work.has_cached) {
+        statusPill = work.has_better_uncached
+          ? '<span class="tag badge-upgrade">⬆️ 已缓存 · 发现更优版</span>'
+          : '<span class="tag" style="background:rgba(46,196,134,0.2);color:#6ee7b7;">✅ 已有缓存</span>';
+      } else if (work.has_downloading) {
+        statusPill = `<span class="tag" style="background:rgba(79,140,255,0.22);color:#93c5fd;">☁️ 缓存中 ${dl ? (dl.progress_115 || 0) : 0}%</span>`;
+      }
+
+      const btns = [];
+      if (cached && cached.local_path) {
+        btns.push(`<button class="mini-btn ok-btn" onclick="openReader(${cached.gid})">📖 阅读已缓存版</button>`);
+      }
+      if (!work.has_cached && rec.torrent_hash) {
+        btns.push(`<button class="mini-btn primary" onclick="cacheWork115(${rec.gid}, this)">☁️ 优选推送 115 缓存 (${esc(rec.torrent_size || "")})</button>`);
+      } else if (work.has_better_uncached && rec.torrent_hash) {
+        btns.push(`<button class="mini-btn primary" onclick="cacheWork115(${rec.gid}, this)">⬆️ 推送更优版到 115 (${esc(rec.torrent_size || "")})</button>`);
+      } else if (!rec.torrent_hash && !work.has_cached) {
+        btns.push('<span class="sub">所有版本均无可用种子</span>');
+      }
+      if (rec.torrent_hash) {
+        const mag = `magnet:?xt=urn:btih:${rec.torrent_hash}`;
+        btns.push(`<button class="mini-btn" onclick="copyText('${esc(mag)}', '已复制优选版磁力链接')">复制优选磁力</button>`);
+      }
+      btns.push(`<button class="mini-btn" onclick="setAsAuthorCover(${best.gid})">🖼️ 设为封面</button>`);
+      btns.push(`<button class="mini-btn" onclick="openCustomTagModal(${(cached || best).gid})">🏷️ 自定义标签</button>`);
+      const coreJpTitle = String(work.canonical_title || "").split("#")[0].trim();
+      if (showOfficialTools && coreJpTitle) {
+        const dlWorkUrl = `https://www.dlsite.com/maniax/fsr/=/keyword/${encodeURIComponent(coreJpTitle)}/`;
+        const fzWorkUrl = `https://www.dmm.co.jp/dc/doujin/-/list/narrow/=/word=${encodeURIComponent(coreJpTitle)}/`;
+        btns.push(`<a class="mini-btn" style="border-color:rgba(16,185,129,0.4);color:#a7f3d0;" href="${esc(dlWorkUrl)}" target="_blank" rel="noreferrer" title="在 DLsite 检索本作正版">🛒 DLsite正版</a>`);
+        btns.push(`<a class="mini-btn" style="border-color:rgba(16,185,129,0.4);color:#a7f3d0;" href="${esc(fzWorkUrl)}" target="_blank" rel="noreferrer" title="在 FANZA 检索本作正版">🛒 FANZA正版</a>`);
+      }
+      const allGroupGids = variants.map(v => v.gid);
+      btns.push(`<button class="mini-btn danger" onclick='deleteWholeWork(${JSON.stringify(allGroupGids)}, ${JSON.stringify(work.canonical_title || "")})'>🗑️ 整部删除</button>`);
+
+      let variantsDrawerHtml = "";
+      if (variants.length > 1) {
+        const rowsHtml = variants.map((v, idx) => {
+          const vFlags = [
+            idx === 0 ? '<span class="tag" style="background:rgba(79,140,255,0.25);color:#bfdbfe;">优选#1</span>' : `<span class="tag">#${idx + 1}</span>`,
+            v.effective_uncensored ? '<span class="tag unc-orig">无修正</span>' : '',
+            v.is_chinese ? '<span class="tag lng">中文</span>' : '',
+            v.cache_state === "cached" ? '<span class="tag" style="background:rgba(46,196,134,0.2);color:#6ee7b7;">已缓存</span>' : '',
+          ].filter(Boolean).join(" ");
+          const vBtn = v.cache_state === "cached" && v.local_path
+            ? `<button class="mini-btn ok-btn" onclick="openReader(${v.gid})">阅读</button>`
+            : (v.torrent_hash ? `<button class="mini-btn" onclick="cacheWork115(${v.gid}, this)">推 115</button>` : '<span class="sub">无种子</span>');
+          const vDelBtn = `<button class="mini-btn danger" style="margin-left:4px;" onclick="deleteSingleGallery(${v.gid}, '${esc((v.title_jpn || v.title || '').slice(0, 32))}', ${v.cache_state === 'cached'})">删</button>`;
+          return `
+            <div class="variant-row">
+              <div style="min-width:0; flex:1;">
+                <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-bottom:2px;">
+                  ${vFlags}
+                  <a href="${esc(v.source_url)}" target="_blank" rel="noreferrer" style="word-break:break-all;">${esc(v.title_jpn || v.title)}</a>
+                </div>
+                <div class="sub">GID ${v.gid} · ${v.filecount || 0} 页 · ★${esc(v.rating || "-")} · ${esc(v.torrent_size || "无种子")}</div>
+              </div>
+              <div style="flex-shrink:0; display:flex; align-items:center;">${vBtn}${vDelBtn}</div>
+            </div>
+          `;
+        }).join("");
+        variantsDrawerHtml = `
+          <details class="variant-details">
+            <summary>▾ 展开查看合并的 ${variants.length} 个重复/不同语言版本（已按无修正 ▸ 中文 ▸ 大体积排序）</summary>
+            ${rowsHtml}
+          </details>
+        `;
+      }
+
+      return `
+        <div class="work-card">
+          <img class="work-cover" src="/api/cover/${best.gid}" alt="cover" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <div class="work-meta">
+            <div class="work-title">
+              ${statusPill}
+              ${variants.length > 1 ? `<span class="tag badge-merged" style="margin-left:4px;">合并 ${variants.length} 版</span>` : ""}
+              ${rec.is_chinese ? '<span class="tag lng" style="margin-left:4px;">中文</span>' : ""}
+              ${renderUncensoredBadge(rec)}
+              <a href="${esc(rec.source_url)}" target="_blank" rel="noreferrer" style="margin-left:4px;">${esc(work.canonical_title)}</a>
+            </div>
+            <div class="sub">优选版本：[${esc(rec.category)}] · ${rec.filecount || 0} 页 · ★${esc(rec.rating || "-")} · 体积 ${esc(rec.torrent_size || "未知")}</div>
+            ${cached && cached.local_path ? `<div class="path-badge">📁 ${esc(cached.local_path)}</div>` : ""}
+            <div class="tag-groups">${renderTagRows(cached || rec)}</div>
+            <div class="actions">${btns.join("")}</div>
+            ${variantsDrawerHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    async function runAiDedup(btn) {
+      if (!currentAuthor) return;
+      if (btn) btn.disabled = true;
+      showToast("🤖 AI 正在深度比对重复版本并识别 1+2 系列合集...");
+      try {
+        const res = await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/ai-dedup`, { method: "POST" });
+        currentCanonicalWorks = res.canonical_works || [];
+        currentSeriesWorks = res.series_works || [];
+        updateTabButtons();
+        renderAuthorWorks();
+        showToast(`✅ ${res.summary}（整理出 ${currentSeriesWorks.length} 个系列/作品组）`, "ok");
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function sortListByMode(arr, mode, isSeries) {
+      const getTitle = x => isSeries ? String(x.series_title || "") : String(x.title_jpn || x.title || "");
+      const getPosted = x => isSeries ? Number(x.latest_posted || 0) : Number(x.posted || 0);
+      const getCreated = x => isSeries ? String(x.latest_created_at || "") : String(x.created_at || "");
+      const getPages = x => isSeries ? Number(x.max_pages || 0) : Number(x.filecount || 0);
+      return arr.slice().sort((a, b) => {
+        if (mode === "posted_asc") return getPosted(a) - getPosted(b);
+        if (mode === "created_desc") return getCreated(b).localeCompare(getCreated(a));
+        if (mode === "created_asc") return getCreated(a).localeCompare(getCreated(b));
+        if (mode === "title_asc") return getTitle(a).localeCompare(getTitle(b), "ja");
+        if (mode === "title_desc") return getTitle(b).localeCompare(getTitle(a), "ja");
+        if (mode === "pages_desc") return getPages(b) - getPages(a);
+        return getPosted(b) - getPosted(a);
+      });
+    }
+
+    function projectSeriesForTab(slist, tab, onlyZh, uncMode, q) {
+      const out = [];
+      let totalBeforeUnc = 0;
+      for (const s of slist) {
+        let parts = (s.parts || []).filter(pt => {
+          const w = pt.work;
+          if (!w) return false;
+          if (tab === "cached") return Boolean(w.has_cached || w.has_downloading);
+          if (tab === "uncached") {
+            if (w.has_cached || w.has_downloading) return false;
+            if (onlyZh && !w.is_chinese) return false;
+            return true;
+          }
+          if (tab === "works" && onlyZh && !w.has_chinese) return false;
+          return true;
+        });
+        if (!parts.length) continue;
+        totalBeforeUnc += 1;
+        parts = parts.filter(pt => {
+          const w = pt.work;
+          if (uncMode === "uncensored" && !w.effective_uncensored) return false;
+          if (uncMode === "censored" && w.effective_uncensored) return false;
+          if (q) {
+            const hay = [s.series_title, w.canonical_title, JSON.stringify(w.variants || [])].join(" ").toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (!parts.length) continue;
+        const labels = parts.map(p => p.part_label || "#");
+        const badge = parts.length <= 1 ? "" : (labels.length <= 4 && labels.every(l => l.length <= 5) ? labels.join("+") : `${labels[0]}..${labels[labels.length - 1]} 共${parts.length}部`);
+        const rep = parts.find(p => p.work.has_cached) || parts[parts.length - 1];
+        const repVar = rep.work.cached_variant || rep.work.recommended_cache_variant || rep.work.best_variant;
+        out.push({
+          ...s,
+          is_series: parts.length > 1,
+          part_count: parts.length,
+          series_badge: badge,
+          best_cover_gid: repVar ? repVar.gid : s.best_cover_gid,
+          cached_parts_count: parts.filter(p => p.work.has_cached).length,
+          total_variants_count: parts.reduce((acc, p) => acc + ((p.work.variants || []).length || 1), 0),
+          effective_uncensored: parts.some(p => p.work.effective_uncensored),
+          has_chinese: parts.some(p => p.work.has_chinese),
+          latest_posted: Math.max(...parts.map(p => Number(p.work.latest_posted || 0))),
+          latest_created_at: parts.map(p => String(p.work.latest_created_at || "")).sort().pop() || "",
+          max_pages: Math.max(...parts.map(p => Number(p.work.max_pages || 0))),
+          recommended_uncached_gids: parts.map(p => {
+            const w = p.work;
+            const r = w.recommended_cache_variant;
+            return (!w.has_cached && !w.has_downloading && r && r.torrent_hash) ? r.gid : 0;
+          }).filter(Boolean),
+          parts
+        });
+      }
+      return { list: out, beforeUnc: totalBeforeUnc };
+    }
+
+    function renderAuthorWorks() {
+      const grid = document.getElementById("authorWorksGrid");
+      const q = document.getElementById("workSearchInput").value.trim().toLowerCase();
+      const onlyZh = document.getElementById("onlyChineseChk").checked;
+      const foldSeries = document.getElementById("foldSeriesChk") ? document.getElementById("foldSeriesChk").checked : true;
+      const sortMode = document.getElementById("workSortSelect") ? document.getElementById("workSortSelect").value : "posted_desc";
+
+      if (foldSeries || currentTab === "works") {
+        const baseSeries = (currentSeriesWorks && currentSeriesWorks.length)
+          ? currentSeriesWorks
+          : currentCanonicalWorks.map(w => ({
+              series_key: w.work_key,
+              series_title: w.canonical_title,
+              is_series: false,
+              part_count: 1,
+              series_badge: "",
+              effective_uncensored: w.effective_uncensored,
+              has_chinese: w.has_chinese,
+              has_cached: w.has_cached,
+              has_downloading: w.has_downloading,
+              latest_posted: w.latest_posted,
+              latest_created_at: w.latest_created_at || "",
+              max_pages: w.max_pages || 0,
+              recommended_uncached_gids: (!w.has_cached && !w.has_downloading && w.recommended_cache_variant && w.recommended_cache_variant.torrent_hash) ? [w.recommended_cache_variant.gid] : [],
+              parts: [{ part_label: "", work: w }]
+            }));
+
+        const proj = projectSeriesForTab(baseSeries, currentTab, onlyZh, uncFilterMode, q);
+        const slist = sortListByMode(proj.list, sortMode, true);
+        const beforeUnc = proj.beforeUnc;
+
+        const pushableGids = [];
+        slist.forEach(s => {
+          (s.parts || []).forEach(pt => {
+            const w = pt.work;
+            const rec = w && w.recommended_cache_variant;
+            if (w && !w.has_cached && !w.has_downloading && rec && rec.torrent_hash) {
+              pushableGids.push(rec.gid);
+            }
+          });
+        });
+
+        const seriesCount = slist.filter(s => s.is_series).length;
+        const toolbarHtml = currentTab === "works" ? `
+          <div class="canonical-toolbar">
+            <div>
+              <div style="font-size:13px; font-weight:600; color:#e2e8f0;">
+                📖 作品与系列合集：共 ${currentWorks.length} 画廊 → 去重 ${currentCanonicalWorks.length} 部（其中 ${seriesCount} 个多部系列合集）
+              </div>
+              <div class="sub">同作重复版自动合并（无修正 ▸ 中文 ▸ 大体积）；第1/2部等序列作聚合成系列卡片不漏下载</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="ai-btn mini-btn" onclick="runAiDedup(this)">🤖 AI 去重与系列合集识别</button>
+              ${pushableGids.length ? `<button class="primary mini-btn" onclick='batchCache115(${JSON.stringify(pushableGids)}, this)'>⚡ 一键优选推送 ${pushableGids.length} 部待缓存</button>` : ""}
+            </div>
+          </div>
+        ` : (seriesCount > 0 ? `<div class="filter-notice"><span>📚 已将同一系列自动折叠归类（${seriesCount} 个系列合集卡片），点击分集胶囊即可直接阅读或推 115</span></div>` : "");
+
+        const hiddenByUnc = beforeUnc - slist.length;
+        const noticeHtml = (uncFilterMode !== "all" && hiddenByUnc > 0 && !q)
+          ? `<div class="filter-notice">
+               <span>当前按「${uncFilterMode === "uncensored" ? "无修正" : "不带无修正"}」筛选隐藏了 ${hiddenByUnc} 个项目</span>
+               <button class="mini-btn" onclick="setUncFilter('all')">切换为「不限」查看全部</button>
+             </div>`
+          : "";
+
+        if (!slist.length) {
+          grid.innerHTML = toolbarHtml + noticeHtml + `
+            <div class="empty-box" style="grid-column:1/-1;">
+              当前筛选下暂无作品（可切换「修正筛选」为不限，或取消勾选「仅显示中文作品」查看全部作品）
+            </div>
+          `;
+          return;
+        }
+        grid.innerHTML = toolbarHtml + noticeHtml + slist.map(renderSeriesStackCardHtml).join("");
+        return;
+      }
+
+      const tabTotalList = currentWorks.filter(w => {
+        const isCachedTab = w.cache_state && w.cache_state !== "uncached";
+        return currentTab === "cached" ? isCachedTab : !isCachedTab;
+      });
+
+      let list = sortListByMode(tabTotalList, sortMode, false);
+
+      if (currentTab === "uncached" && onlyZh) {
+        list = list.filter(w => w.is_chinese);
+      }
+
+      const beforeUncLen = list.length;
+      if (uncFilterMode === "uncensored") {
+        list = list.filter(w => Boolean(w.effective_uncensored));
+      } else if (uncFilterMode === "censored") {
+        list = list.filter(w => !w.effective_uncensored);
+      }
+
+      if (q) {
+        list = list.filter(w => {
+          const hay = [
+            w.title, w.title_jpn, String(w.gid),
+            JSON.stringify(w.tags || {}), JSON.stringify(w.tags_zh || {}),
+            JSON.stringify(w.custom_tags || []), w.custom_uncensored || ""
+          ].join(" ").toLowerCase();
+          return hay.includes(q);
+        });
+      }
+
+      const hiddenByUnc = beforeUncLen - list.length;
+      const filterNoticeHtml = (uncFilterMode !== "all" && hiddenByUnc > 0 && !q)
+        ? `<div class="filter-notice">
+             <span>当前按「${uncFilterMode === "uncensored" ? "无修正" : "不带无修正"}」筛选，显示 ${list.length} / ${beforeUncLen} 部作品（隐藏了 ${hiddenByUnc} 部${uncFilterMode === "uncensored" ? "有修正" : "无修正"}作品）</span>
+             <button class="mini-btn" onclick="setUncFilter('all')">切换为「不限」查看全部</button>
+           </div>`
+        : "";
+
+      if (!list.length) {
+        if (currentTab === "cached") {
+          const msg = tabTotalList.length > 0
+            ? `已缓存的 ${tabTotalList.length} 部作品在当前「${uncFilterMode === "uncensored" ? "无修正" : (uncFilterMode === "censored" ? "不带无修正" : "搜索")}」筛选下未显示。<div style="margin-top:10px;"><button class="mini-btn primary" onclick="setUncFilter('all')">切换为「不限」查看全部已缓存作品</button></div>`
+            : `该作者暂无已缓存作品。切换到「☁️ 未缓存作品」点击推送 115 缓存即可自动下载并解压归档！`;
+          grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;">${msg}</div>`;
+        } else {
+          grid.innerHTML = `
+            ${filterNoticeHtml}
+            <div class="empty-box" style="grid-column:1/-1;">
+              当前筛选下没有未缓存作品
+              ${uncFilterMode !== "all" ? '（可点击右上角修正筛选切换为「不限」）' : (onlyZh ? '（可取消勾选「仅显示中文作品」查看全部语言）' : '')}
+            </div>
+          `;
+        }
+        return;
+      }
+
+      grid.innerHTML = filterNoticeHtml + list.map(item => renderWorkCardHtml(item, { allowSetCover: true })).join("");
+    }
+
+    /* ---------- Custom Tags & AI Decensored Editor ---------- */
+    function findWorkLocally(gid) {
+      return currentWorks.find(w => w.gid === gid) || null;
+    }
+
+    async function quickMarkAiUncensored(gid) {
+      const w = findWorkLocally(gid);
+      const existingTags = (w && w.custom_tags) ? w.custom_tags.slice() : [];
+      if (!existingTags.includes("AI重绘去码")) existingTags.push("AI重绘去码");
+      try {
+        await apiFetch(`/api/galleries/${gid}/custom-tags`, {
+          method: "POST",
+          body: JSON.stringify({
+            custom_uncensored: "ai_decensored",
+            custom_tags: existingTags
+          })
+        });
+        showToast("✨ 已标记为「自改·AI无修正」（与原始标签独立区分，同步不丢失）", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function openCustomTagModal(gid) {
+      const w = findWorkLocally(gid);
+      editingCustomGid = gid;
+      document.getElementById("ctModalTitle").textContent = w ? (w.title_jpn || w.title) : `GID ${gid}`;
+      document.getElementById("ctUncensoredSelect").value = (w && w.custom_uncensored) || "";
+      document.getElementById("ctTagsInput").value = ((w && w.custom_tags) || []).join(", ");
+      document.getElementById("customTagModal").classList.add("open");
+    }
+
+    function closeCustomTagModal() {
+      document.getElementById("customTagModal").classList.remove("open");
+    }
+
+    function appendQuickCustomTag(tag) {
+      const inp = document.getElementById("ctTagsInput");
+      const parts = inp.value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+      if (!parts.includes(tag)) parts.push(tag);
+      inp.value = parts.join(", ");
+      if (tag.includes("AI")) {
+        document.getElementById("ctUncensoredSelect").value = "ai_decensored";
+      }
+    }
+
+    async function saveCustomTagModal() {
+      if (!editingCustomGid) return;
+      const customUnc = document.getElementById("ctUncensoredSelect").value;
+      const tags = document.getElementById("ctTagsInput").value
+        .split(/[,，]/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      try {
+        await apiFetch(`/api/galleries/${editingCustomGid}/custom-tags`, {
+          method: "POST",
+          body: JSON.stringify({
+            custom_uncensored: customUnc,
+            custom_tags: tags
+          })
+        });
+        closeCustomTagModal();
+        showToast("✅ 自定义无修正状态与标签已保存", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function openOfficialLinksModal() {
+      if (!currentAuthor) return;
+      const clinks = currentAuthor.custom_links || [];
+      const lines = clinks.map(x => x.label ? `${x.label} | ${x.url}` : x.url);
+      document.getElementById("officialLinksTextarea").value = lines.join("\n");
+      document.getElementById("officialLinksModal").classList.add("open");
+    }
+
+    function closeOfficialLinksModal() {
+      document.getElementById("officialLinksModal").classList.remove("open");
+    }
+
+    async function saveOfficialLinksModal() {
+      if (!currentAuthor) return;
+      const raw = document.getElementById("officialLinksTextarea").value.split(/\r?\n/);
+      const links = [];
+      for (const line of raw) {
+        const s = line.trim();
+        if (!s) continue;
+        if (s.includes("|")) {
+          const idx = s.indexOf("|");
+          links.push({ label: s.slice(0, idx).trim(), url: s.slice(idx + 1).trim() });
+        } else {
+          links.push({ label: "", url: s });
+        }
+      }
+      try {
+        const res = await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/links`, {
+          method: "POST",
+          body: JSON.stringify({ links })
+        });
+        currentOfficialInfo = res.official_info;
+        closeOfficialLinksModal();
+        showToast("✅ 已更新作者正版主页绑定", "ok");
+        await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function toggleOfficialTools() {
+      showOfficialTools = !showOfficialTools;
+      renderAuthorHero();
+      renderAuthorWorks();
+    }
+
+    async function aiSearchOfficialLinks(btn) {
+      if (!currentAuthor) return;
+      if (btn) btn.disabled = true;
+      showToast("🤖 AI 正在检索该作者/社团的正版主页与发行渠道...");
+      try {
+        const res = await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/ai-official-search`, { method: "POST" });
+        currentOfficialInfo = res.official_info;
+        showToast(`✅ ${res.summary || ""}（新增 ${res.added_count || 0} 条）`, "ok");
+        renderAuthorHero();
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function probeOfficialLinks(btn) {
+      if (!currentAuthor) return;
+      if (btn) btn.disabled = true;
+      showToast("🔎 正在根据社团日文名与代表作向 DLsite 自动探测官方 RG 社团主页...");
+      try {
+        const res = await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/probe-links`, { method: "POST" });
+        currentOfficialInfo = res.official_info;
+        if (res.added_count > 0) {
+          showToast(`✅ 成功探测并自动绑定 ${res.added_count} 个 DLsite 官方社团主页！`, "ok");
+        } else {
+          showToast("ℹ️ 未在 DLsite 探测到新的未绑定主页（该社团可能为 FANZA/纸质本专卖，或主页已在列表中）");
+        }
+        await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function scanLibraryDir(btn) {
+      if (btn) btn.disabled = true;
+      showToast("📁 正在反向扫描本地漫画库目录并自动关联已归档作品...");
+      try {
+        const res = await apiFetch("/api/library/scan", { method: "POST" });
+        showToast(res.message || "扫描完成", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+        else await loadAuthors();
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function syncCurrentAuthor(btn, incremental = true, maxPages = 4) {
+      if (!currentAuthor) return;
+      if (btn) btn.disabled = true;
+      showToast(incremental ? "🔄 正在增量检查该作者最新作品..." : `📚 正在深度拉取该作者历史全集（最多 ${maxPages} 页）...`);
+      try {
+        const res = await apiFetch(
+          `/api/authors/${encodeURIComponent(currentAuthor.id)}/sync?max_pages=${maxPages}&incremental=${incremental}`,
+          { method: "POST" }
+        );
+        showToast(
+          incremental && res.synced_count === 0
+            ? "✅ 已是最新，没有新发布的画廊"
+            : `✅ 同步完成，本次拉取/更新 ${res.synced_count} 部画廊`,
+          "ok"
+        );
+        await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function setAsAuthorCover(gid) {
+      if (!currentAuthor) return;
+      try {
+        await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/cover`, {
+          method: "POST",
+          body: JSON.stringify({ gid })
+        });
+        showToast("🖼️ 已更新作者封面", "ok");
+        await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function rateCurrentAuthor(rating) {
+      if (!currentAuthor) return;
+      try {
+        await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/rating`, {
+          method: "POST",
+          body: JSON.stringify({ rating })
+        });
+        currentAuthor.rating = rating;
+        renderAuthorHero();
+        showToast(rating > 0 ? `⭐ 已将该画师评为 ${rating} 星` : "已清除画师评分", "ok");
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function deleteSingleGallery(gid, titlePreview, isCached) {
+      const tip = isCached
+        ? `确定整部删除「${titlePreview}」(GID ${gid}) 吗？\n这将同时删除飞牛硬盘上的漫画文件夹与库记录！`
+        : `确定从当前画师库中移除「${titlePreview}」(GID ${gid}) 吗？`;
+      if (!confirm(tip)) return;
+      try {
+        const res = await apiFetch(`/api/galleries/${gid}?delete_files=true`, { method: "DELETE" });
+        showToast(res.message || "已删除", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function deleteWholeWork(gids, titlePreview) {
+      if (!gids || !gids.length) return;
+      if (!confirm(`确定整部删除「${titlePreview}」的全部 ${gids.length} 个版本及本地已归档文件夹吗？此操作不可撤销。`)) return;
+      try {
+        const res = await apiFetch("/api/galleries/batch-delete", {
+          method: "POST",
+          body: JSON.stringify({ gids, delete_files: true })
+        });
+        showToast(res.message || "已整部删除", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function removeCurrentAuthor() {
+      if (!currentAuthor) return;
+      if (!confirm(`确定取消收藏作者 ${currentAuthor.alias || currentAuthor.name} 吗？（已归档到本地硬盘的漫画文件不会被删除）`)) return;
+      await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}`, { method: "DELETE" });
+      showToast("已取消收藏该作者");
+      goHome();
+    }
+
+    /* ---------- 115 Cloud Download & Archive ---------- */
+    async function cacheWork115(gid, btn) {
+      if (btn) btn.disabled = true;
+      showToast("正在提交种子磁力至 115 网盘「漫画」目录...");
+      try {
+        const res = await apiFetch(`/api/galleries/${gid}/cache115`, { method: "POST" });
+        showToast(res.message || "已提交至 115", "ok");
+        if (currentAuthor) {
+          await openAuthor(currentAuthor.id, true);
+        }
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function batchCache115(gids, btn) {
+      if (!gids.length) return;
+      if (btn) btn.disabled = true;
+      let okCnt = 0;
+      for (const gid of gids) {
+        try {
+          await apiFetch(`/api/galleries/${gid}/cache115`, { method: "POST" });
+          okCnt++;
+        } catch (e) {
+          showToast(`GID ${gid} 推送失败: ${e.message}`, "err");
+        }
+      }
+      showToast(`⚡ 已批量推送 ${okCnt}/${gids.length} 部作品至 115 云下载！`, "ok");
+      if (currentAuthor) await openAuthor(currentAuthor.id, true);
+      if (btn) btn.disabled = false;
+    }
+
+    async function batchCacheZhUncensored(btn) {
+      if (!currentAuthor) return;
+      if (btn) btn.disabled = true;
+      showToast("⚡ 正在筛选该作者全部「中文无修正」作品（同名重复只选最大体积）并推送 115...");
+      try {
+        const res = await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/cache-zh-uncensored`, {
+          method: "POST",
+          body: JSON.stringify({ sync_first: false })
+        });
+        showToast(res.message || "推送完成", "ok");
+        await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function manualArchiveWork(gid, btn) {
+      if (btn) btn.disabled = true;
+      showToast("正在刷新 115 挂载并尝试解压归档...");
+      try {
+        await apiFetch(`/api/galleries/${gid}/archive`, { method: "POST" });
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+        showToast("已执行同步与解压归档检查", "ok");
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function scanCacheDir(btn) {
+      if (btn) btn.disabled = true;
+      showToast("正在刷新飞牛 115 挂载并扫描 /vol02/.../漫画 新增文件解压归档（可能需要 5~20 秒）...");
+      try {
+        const res = await apiFetch("/api/cache-dir/scan?refresh_mount=true", { method: "POST" });
+        showToast(res.message || "扫描完成", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+        else await loadAuthors();
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /* ---------- AI Catalog Analysis ---------- */
+    async function runAiCheck(btn, opts = {}) {
+      if (!currentAuthor) return;
+      if (btn) btn.disabled = true;
+      showToast("🤖 AI 正在按追更偏好同步并比对未缓存新作（约需 5~18 秒）...");
+      try {
+        const res = await apiFetch(`/api/authors/${encodeURIComponent(currentAuthor.id)}/ai-check`, {
+          method: "POST",
+          body: JSON.stringify(opts || {})
+        });
+        currentAuthor.ai_report = res.report;
+        renderAiReport();
+        const pushMsg = (res.pushed_count || 0) > 0 ? `，并已自动推 ${res.pushed_count} 部到 115` : "";
+        showToast(`🤖 AI 追更分析完成${pushMsg}！`, "ok");
+        if ((res.synced_count || 0) > 0 || (res.pushed_count || 0) > 0) {
+          await openAuthor(currentAuthor.id, true);
+        }
+      } catch (e) {
+        showToast(e.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /* ---------- AI Interactive Library Chat (Floating & Draggable) ---------- */
+    let aiChatMinimized = false;
+    function setAiChatOpacity(val) {
+      const win = document.getElementById("aiChatWindow");
+      if (win) win.style.background = `rgba(15,23,42,${val})`;
+    }
+    function toggleAiChatMinimize() {
+      aiChatMinimized = !aiChatMinimized;
+      const body = document.getElementById("aiChatBodyWrap");
+      const win = document.getElementById("aiChatWindow");
+      if (body) body.style.display = aiChatMinimized ? "none" : "flex";
+      if (win) win.style.width = aiChatMinimized ? "240px" : "420px";
+    }
+    function openAiChatModal(authorIdOverride = "") {
+      const targetAid = authorIdOverride || (currentAuthor ? currentAuthor.id : "");
+      const badge = document.getElementById("aiChatContextBadge");
+      badge.textContent = targetAid ? `聚焦：${currentAuthor ? (currentAuthor.alias || currentAuthor.name) : targetAid}` : "全局作者库";
+      renderAiChatHistory();
+      const wrap = document.getElementById("aiChatModal");
+      wrap.style.display = "block";
+      aiChatMinimized = false;
+      const body = document.getElementById("aiChatBodyWrap");
+      if (body) body.style.display = "flex";
+      setTimeout(() => document.getElementById("aiChatInput").focus(), 60);
+    }
+
+    function closeAiChatModal() {
+      document.getElementById("aiChatModal").style.display = "none";
+    }
+
+    (function initAiChatDrag() {
+      const win = document.getElementById("aiChatWindow");
+      const bar = document.getElementById("aiChatDragBar");
+      if (!win || !bar) return;
+      let dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+      const start = (cx, cy) => {
+        const rect = win.getBoundingClientRect();
+        win.style.right = "auto";
+        win.style.bottom = "auto";
+        win.style.left = rect.left + "px";
+        win.style.top = rect.top + "px";
+        dragging = true;
+        sx = cx; sy = cy; sl = rect.left; st = rect.top;
+      };
+      const move = (cx, cy) => {
+        if (!dragging) return;
+        const maxL = Math.max(8, window.innerWidth - 120);
+        const maxT = Math.max(8, window.innerHeight - 50);
+        win.style.left = Math.min(maxL, Math.max(8, sl + cx - sx)) + "px";
+        win.style.top = Math.min(maxT, Math.max(8, st + cy - sy)) + "px";
+      };
+      bar.addEventListener("mousedown", e => {
+        if (["INPUT", "BUTTON"].includes(e.target.tagName)) return;
+        start(e.clientX, e.clientY);
+      });
+      document.addEventListener("mousemove", e => move(e.clientX, e.clientY));
+      document.addEventListener("mouseup", () => { dragging = false; });
+      bar.addEventListener("touchstart", e => {
+        if (["INPUT", "BUTTON"].includes(e.target.tagName) || !e.touches[0]) return;
+        start(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      document.addEventListener("touchmove", e => { if (e.touches[0]) move(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+      document.addEventListener("touchend", () => { dragging = false; });
+    })();
+
+    function clearAiChatHistory() {
+      aiChatMessages = [];
+      renderAiChatHistory();
+    }
+
+    function sendAiChatPreset(text) {
+      document.getElementById("aiChatInput").value = text;
+      sendAiChat();
+    }
+
+    function renderAiChatHistory() {
+      const box = document.getElementById("aiChatHistoryBox");
+      if (!aiChatMessages.length) {
+        box.innerHTML = '<div class="sub" style="text-align:center; padding:32px 10px;">还没有对话记录，直接输入需求或点上方快捷指令即可开始。</div>';
+        return;
+      }
+      box.innerHTML = aiChatMessages.map(m => {
+        const isUser = m.role === "user";
+        const execHtml = (m.executed || []).map(ex =>
+          `<div class="tag" style="margin-top:6px; display:inline-block; margin-right:4px; background:${ex.ok ? "rgba(16,185,129,0.22)" : "rgba(239,68,68,0.22)"}; color:${ex.ok ? "#6ee7b7" : "#fca5a5"};">${ex.ok ? "✅" : "⚠️"} ${esc(ex.type)}: ${esc(ex.summary || "")}</div>`
+        ).join("");
+        const pendHtml = (m.pending_actions || []).map(pa => {
+          if (pa.type === "delete_gallery" && pa.gid) {
+            return `<button class="mini-btn danger" style="margin-top:6px;" onclick="deleteSingleGallery(${pa.gid}, '${esc((pa.title || pa.gid).slice(0, 30))}', true)">🗑️ 确认删除 GID ${pa.gid}</button>`;
+          }
+          return "";
+        }).join(" ");
+        return `
+          <div style="align-self:${isUser ? "flex-end" : "flex-start"}; max-width:86%; padding:10px 12px; border-radius:12px; background:${isUser ? "rgba(79,140,255,0.26)" : "rgba(255,255,255,0.06)"}; border:1px solid ${isUser ? "rgba(79,140,255,0.45)" : "var(--border)"}; white-space:pre-wrap; word-break:break-word; font-size:13.5px; line-height:1.5;">
+            <div>${esc(m.content || "")}</div>
+            ${execHtml ? `<div>${execHtml}</div>` : ""}
+            ${pendHtml ? `<div>${pendHtml}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendAiChat() {
+      const inp = document.getElementById("aiChatInput");
+      const btn = document.getElementById("aiChatSendBtn");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      aiChatMessages.push({ role: "user", content: text });
+      renderAiChatHistory();
+      btn.disabled = true;
+      btn.textContent = "思考中...";
+      try {
+        const res = await apiFetch("/api/ai/chat", {
+          method: "POST",
+          body: JSON.stringify({
+            messages: aiChatMessages.map(m => ({ role: m.role, content: m.content })),
+            author_id: currentAuthor ? currentAuthor.id : "",
+            auto_execute: document.getElementById("aiChatAutoExec").checked,
+          })
+        });
+        aiChatMessages.push({
+          role: "assistant",
+          content: res.reply || "",
+          executed: res.executed || [],
+          pending_actions: res.pending_actions || [],
+        });
+        renderAiChatHistory();
+        if (res.mutated) {
+          if (currentAuthor) await openAuthor(currentAuthor.id, true);
+          else await loadAuthors();
+        }
+      } catch (e) {
+        aiChatMessages.push({ role: "assistant", content: `⚠️ 请求失败: ${e.message}` });
+        renderAiChatHistory();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "发送";
+      }
+    }
+
+    function renderAiReport() {
+      const container = document.getElementById("aiReportContainer");
+      const rep = currentAuthor && currentAuthor.ai_report;
+      if (!rep) {
+        container.innerHTML = "";
+        return;
+      }
+      const recList = rep.recommend_cache || [];
+      const missList = rep.missing_chinese || [];
+      const dupList = rep.duplicate_variants || [];
+      const recGids = recList.map(x => x.gid).filter(Boolean);
+
+      container.innerHTML = `
+        <div class="ai-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div class="ai-summary">🤖 ${esc(rep.summary || "AI 追更分析报告")}</div>
+            ${recGids.length ? `<button class="primary mini-btn" onclick='batchCache115(${JSON.stringify(recGids)}, this)'>⚡ 一键推送全部 ${recGids.length} 部推荐中文新作到 115</button>` : ""}
+          </div>
+          <div class="ai-cols">
+            <div class="ai-box">
+              <h4 style="color:#6ee7b7;"><span>✅ 可追更的全新中文作品 (${recList.length})</span></h4>
+              ${recList.length ? recList.map(r => `
+                <div class="ai-item">
+                  <div>
+                    <div style="font-weight:600;">${esc(r.work_title || ("GID " + r.gid))}</div>
+                    <div class="sub">${esc(r.reason || "")}</div>
+                  </div>
+                  <button class="mini-btn primary" onclick="cacheWork115(${r.gid}, this)">推 115</button>
+                </div>
+              `).join("") : '<div class="sub">暂无未缓存的新中文作品，已全部追平！</div>'}
+            </div>
+
+            <div class="ai-box">
+              <h4 style="color:#fcd34d;"><span>⚠️ 暂无汉化 / 缺失中文提醒 (${missList.length})</span></h4>
+              ${missList.length ? missList.map(m => `
+                <div class="ai-item">
+                  <div>
+                    <div style="font-weight:600;">${esc(m.work_title || ("GID " + m.gid))} <span class="tag">${esc(m.available_lang || "外语/生肉")}</span></div>
+                    <div class="sub">${esc(m.note || "")}</div>
+                  </div>
+                  <a class="mini-btn" href="https://e-hentai.org/g/${m.gid}/" onclick="openWorkInAllLang(${m.gid}); return false;">查看</a>
+                </div>
+              `).join("") : '<div class="sub">未发现缺失中文的生肉/英文独有作品</div>'}
+            </div>
+
+            <div class="ai-box">
+              <h4 style="color:#93a0b8;"><span>🔁 已缓存或同作重复版本 (${dupList.length})</span></h4>
+              ${dupList.length ? dupList.slice(0, 8).map(d => `
+                <div class="ai-item">
+                  <div>
+                    <div>GID ${esc(d.gid)} → 对应《${esc(d.matched_with || "")}》</div>
+                    <div class="sub">${esc(d.reason || "")}</div>
+                  </div>
+                </div>
+              `).join("") : '<div class="sub">无重复异版</div>'}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openWorkInAllLang(gid) {
+      document.getElementById("onlyChineseChk").checked = false;
+      document.getElementById("workSearchInput").value = String(gid);
+      switchAuthorTab("uncached");
+    }
+
+    /* ---------- Built-in Manga Reader & 3-Col Page Manager ---------- */
+    async function ensureReaderCatalog() {
+      try {
+        const cat = await apiFetch("/api/reader/catalog");
+        readerCatalogItems = cat.items || [];
+        readerCatalogAuthors = cat.authors || [];
+      } catch (_) {}
+    }
+
+    function getAdjacentReaderItem(delta) {
+      if (!readerCatalogItems.length) return null;
+      const curIdx = readerCatalogItems.findIndex(x => Number(x.gid) === Number(readerGid));
+      if (curIdx < 0) return readerCatalogItems[0];
+      const nxt = (curIdx + delta + readerCatalogItems.length) % readerCatalogItems.length;
+      if (nxt === curIdx) return null;
+      return readerCatalogItems[nxt];
+    }
+
+    async function jumpReaderRelative(delta) {
+      if (!readerCatalogItems.length) await ensureReaderCatalog();
+      const target = getAdjacentReaderItem(delta);
+      if (!target) {
+        showToast("暂无其他已缓存本子可切换");
+        return;
+      }
+      showToast(`📖 切换：${target.author_name ? target.author_name + " · " : ""}${target.title}`, "ok");
+      await openReader(target.gid);
+    }
+
+    function toggleReaderAutoNext() {
+      readerAutoNext = !readerAutoNext;
+      document.getElementById("readerAutoNextBtn").textContent = `🔁 自动连播: ${readerAutoNext ? "开" : "关"}`;
+    }
+
+    async function openReaderCatalogModal() {
+      await ensureReaderCatalog();
+      renderReaderCatalogList();
+      document.getElementById("readerCatalogModal").classList.add("open");
+    }
+
+    function renderReaderCatalogList() {
+      const box = document.getElementById("readerCatalogBody");
+      const kw = (document.getElementById("readerCatalogFilter").value || "").trim().toLowerCase();
+      if (!readerCatalogAuthors.length) {
+        box.innerHTML = '<div class="sub">暂无已缓存作品</div>';
+        return;
+      }
+      const chunks = [];
+      for (const a of readerCatalogAuthors) {
+        const matched = (a.items || []).filter(it =>
+          !kw || (a.author_name || "").toLowerCase().includes(kw) || (it.title || "").toLowerCase().includes(kw)
+        );
+        if (!matched.length) continue;
+        chunks.push(`<div style="margin:10px 0 6px; font-weight:700; color:#93c5fd;">${a.rating > 0 ? "★" + a.rating + " " : ""}${esc(a.author_name)} (${matched.length})</div>`);
+        for (const it of matched) {
+          const isCur = Number(it.gid) === Number(readerGid);
+          const partTag = it.part_label ? `<span class="tag">${esc(it.part_label)}</span>` : "";
+          chunks.push(`
+            <div onclick="document.getElementById('readerCatalogModal').classList.remove('open'); openReader(${it.gid});"
+                 style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; margin-bottom:4px; border-radius:10px; cursor:pointer; background:${isCur ? "rgba(79,140,255,0.22)" : "rgba(255,255,255,0.03)"}; border:1px solid ${isCur ? "rgba(79,140,255,0.5)" : "var(--border)"};">
+              <div style="min-width:0; flex:1;">${partTag} <span>${esc(it.title)}</span></div>
+              <span class="sub" style="flex-shrink:0;">${isCur ? "正在阅读 · " : ""}${it.filecount || 0} 页</span>
+            </div>
+          `);
+        }
+      }
+      box.innerHTML = chunks.join("") || '<div class="sub">未匹配到任何已缓存作品</div>';
+    }
+
+    async function openReader(gid) {
+      try {
+        ensureReaderCatalog();
+        const data = await apiFetch(`/api/galleries/${gid}/pages`);
+        readerGid = gid;
+        readerTitle = data.title || `GID ${gid}`;
+        readerPages = data.pages || [];
+        readerManageMode = false;
+        readerSelectedSet = new Set();
+        if (!readerPages.length) {
+          showToast("该目录中未找到可阅读的图片", "err");
+          return;
+        }
+        readerIdx = 0;
+        document.getElementById("readerTitle").textContent = `${readerTitle} (${readerPages.length} 页)`;
+        document.getElementById("readerOverlay").classList.add("open");
+        renderReaderContent();
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function renderReaderContent() {
+      const body = document.getElementById("readerBody");
+      const ind = document.getElementById("readerPageIndicator");
+      const prev = document.getElementById("readerPrevBtn");
+      const next = document.getElementById("readerNextBtn");
+      const modeBtn = document.getElementById("readerModeBtn");
+      const manageBtn = document.getElementById("readerManageBtn");
+      const delBtn = document.getElementById("readerDeleteConfirmBtn");
+
+      manageBtn.textContent = readerManageMode ? "返回阅读" : "🗑️ 删减广告页";
+      delBtn.style.display = readerManageMode ? "inline-flex" : "none";
+      delBtn.textContent = `删除所选 (${readerSelectedSet.size})`;
+      delBtn.disabled = readerSelectedSet.size === 0;
+
+      if (readerManageMode) {
+        body.className = "reader-body";
+        modeBtn.style.display = "none";
+        ind.style.display = "none";
+        prev.style.display = "none";
+        next.style.display = "none";
+        body.innerHTML = `
+          <div style="width:100%;max-width:760px;margin:0 auto;padding:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+            ${readerPages.map((p, idx) => {
+              const key = p.rel_path || p.name;
+              const sel = readerSelectedSet.has(key);
+              return `
+                <div onclick='toggleReaderPageSelect(${JSON.stringify(key)})'
+                     style="position:relative;border-radius:10px;overflow:hidden;cursor:pointer;border:2px solid ${sel ? '#ef4444' : 'rgba(255,255,255,0.14)'};aspect-ratio:3/4;background:#111;">
+                  <img src="${p.url}" loading="lazy" style="width:100%;height:100%;object-fit:cover;opacity:${sel ? '0.65' : '1'};" />
+                  <span style="position:absolute;top:6px;left:6px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 7px;border-radius:99px;">P${idx + 1}</span>
+                  <span style="position:absolute;bottom:6px;right:6px;width:22px;height:22px;border-radius:99px;background:${sel ? '#ef4444' : 'rgba(0,0,0,0.55)'};border:1.5px solid #fff;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">${sel ? '✓' : ''}</span>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+        return;
+      }
+
+      modeBtn.style.display = "inline-flex";
+      if (readerMode === "scroll") {
+        body.className = "reader-body scroll-mode";
+        modeBtn.textContent = "切换：单页翻页";
+        ind.style.display = "none";
+        prev.style.display = "none";
+        next.style.display = "none";
+        const nxt = getAdjacentReaderItem(1);
+        const nxtFooter = nxt
+          ? `<div onclick="jumpReaderRelative(1)" style="width:100%;max-width:760px;margin:24px auto 40px;padding:18px;border-radius:14px;background:rgba(79,140,255,0.14);border:1px solid rgba(79,140,255,0.4);text-align:center;cursor:pointer;"><div style="font-weight:700;color:#bfdbfe;">⏭️ 本话已读完 · 点击或下拉进入下一本</div><div class="sub" style="margin-top:4px;">${esc(nxt.author_name ? nxt.author_name + " · " : "")}${esc(nxt.title)}</div></div>`
+          : "";
+        body.innerHTML = readerPages.map(p => `<img src="${p.url}" loading="lazy" alt="${esc(p.name)}" />`).join("") + nxtFooter;
+        body.scrollTop = 0;
+        body.onscroll = () => {
+          if (!readerAutoNext || readerManageMode) return;
+          if (Date.now() < readerAutoNextCooldown) return;
+          if (body.scrollHeight > body.clientHeight + 200 && body.scrollTop + body.clientHeight >= body.scrollHeight - 6) {
+            readerAutoNextCooldown = Date.now() + 3000;
+            jumpReaderRelative(1);
+          }
+        };
+      } else {
+        body.onscroll = null;
+        body.className = "reader-body page-mode";
+        modeBtn.textContent = "切换：条漫下拉";
+        ind.style.display = "inline";
+        prev.style.display = "inline-flex";
+        next.style.display = "inline-flex";
+        ind.textContent = `${readerIdx + 1} / ${readerPages.length}`;
+        const cur = readerPages[readerIdx];
+        body.innerHTML = `<img src="${cur.url}" alt="${esc(cur.name)}" onclick="stepReaderPage(1)" style="cursor:pointer;" />`;
+      }
+    }
+
+    function toggleReaderManageMode() {
+      readerManageMode = !readerManageMode;
+      readerSelectedSet = new Set();
+      renderReaderContent();
+    }
+
+    function toggleReaderPageSelect(key) {
+      if (readerSelectedSet.has(key)) readerSelectedSet.delete(key);
+      else readerSelectedSet.add(key);
+      renderReaderContent();
+    }
+
+    async function deleteSelectedReaderPages() {
+      const names = Array.from(readerSelectedSet);
+      if (!names.length || !readerGid) return;
+      if (!confirm(`确定永久删除所选 ${names.length} 页吗？文件将从本地目录直接删除，不可恢复。`)) return;
+      try {
+        const res = await apiFetch(`/api/galleries/${readerGid}/pages/delete`, {
+          method: "POST",
+          body: JSON.stringify({ names })
+        });
+        readerPages = res.pages || [];
+        readerSelectedSet = new Set();
+        readerIdx = Math.min(readerIdx, Math.max(0, readerPages.length - 1));
+        document.getElementById("readerTitle").textContent = `${readerTitle} (${readerPages.length} 页)`;
+        if (!readerPages.length) {
+          closeReader();
+        } else {
+          renderReaderContent();
+        }
+        showToast(res.message || "删除成功", "ok");
+        if (currentAuthor) await openAuthor(currentAuthor.id, true);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function toggleReaderMode() {
+      readerMode = readerMode === "scroll" ? "page" : "scroll";
+      renderReaderContent();
+    }
+
+    function stepReaderPage(delta) {
+      if (!readerPages.length) return;
+      if (readerIdx + delta >= readerPages.length && readerAutoNext) {
+        jumpReaderRelative(1);
+        return;
+      }
+      readerIdx = Math.max(0, Math.min(readerPages.length - 1, readerIdx + delta));
+      renderReaderContent();
+    }
+
+    function closeReader() {
+      document.getElementById("readerOverlay").classList.remove("open");
+      document.getElementById("readerBody").innerHTML = "";
+    }
+
+    document.addEventListener("keydown", e => {
+      if (!document.getElementById("readerOverlay").classList.contains("open")) return;
+      if (e.key === "Escape") closeReader();
+      if (readerMode === "page") {
+        if (e.key === "ArrowRight" || e.key === " ") stepReaderPage(1);
+        if (e.key === "ArrowLeft") stepReaderPage(-1);
+      }
+    });
+
+    let detectedClientIp = "";
+
+    /* ---------- Settings Modal ---------- */
+    async function openSettings() {
+      try {
+        const res = await apiFetch("/api/settings");
+        const s = res.settings;
+        detectedClientIp = res.client_ip || "";
+        document.getElementById("cfgLibraryDir").value = s.library_dir || "";
+        document.getElementById("cfgCache115Dir").value = s.cache_115_dir || "";
+        document.getElementById("cfgAutoArchive").checked = Boolean(s.auto_archive);
+        document.getElementById("cfgDeleteAfter").checked = Boolean(s.delete_after_archive);
+        document.getElementById("cfg115Status").textContent = s.cloud115_cookie_configured ? `(已就绪: ${s.cloud115_cookie_preview})` : "(未配置)";
+        document.getElementById("cfg115Cookie").value = "";
+        document.getElementById("cfgEhCookieStatus").textContent = s.eh_cookie_configured ? `(已配置: ${s.eh_cookie_preview})` : "(未配置，里站搜索需填)";
+        document.getElementById("cfgEhCookie").value = "";
+        document.getElementById("cfgAiBaseUrl").value = s.ai_base_url || "";
+        document.getElementById("cfgAiModel").value = s.ai_model || "";
+        document.getElementById("cfgAiKeyStatus").textContent = s.ai_api_key_configured ? `(已配置: ${s.ai_api_key_preview})` : "(未配置/本地AI可留空)";
+        document.getElementById("cfgAiKey").value = "";
+        document.getElementById("cfgAiChaseZh").checked = s.ai_chase_require_chinese !== false;
+        document.getElementById("cfgAiChaseUnc").checked = s.ai_chase_require_uncensored !== false;
+        document.getElementById("cfgAiChaseSync").checked = s.ai_chase_sync_before_check !== false;
+        document.getElementById("cfgAiChaseAutoPush").checked = Boolean(s.ai_chase_auto_push_115);
+        document.getElementById("aiModelListBox").innerHTML = "";
+        document.getElementById("settingsModal").classList.add("open");
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    function closeSettings() {
+      document.getElementById("settingsModal").classList.remove("open");
+    }
+
+    function fillAiPreset(url, model) {
+      document.getElementById("cfgAiBaseUrl").value = url;
+      document.getElementById("cfgAiModel").value = model;
+    }
+
+    function fillLocalAiPreset(port, defaultModel) {
+      const ip = detectedClientIp || "192.168.0.x";
+      document.getElementById("cfgAiBaseUrl").value = `http://${ip}:${port}/v1`;
+      document.getElementById("cfgAiModel").value = defaultModel;
+      showToast(`已填入当前电脑 IP (${ip}:${port})，可点击「🔍 获取模型」自动读取本地模型`, "ok");
+    }
+
+    async function fetchAiModels() {
+      showToast("正在从 AI 接口读取可用模型列表...");
+      try {
+        const res = await apiFetch("/api/ai/models", {
+          method: "POST",
+          body: JSON.stringify({
+            ai_base_url: document.getElementById("cfgAiBaseUrl").value.trim(),
+            ai_api_key: document.getElementById("cfgAiKey").value.trim(),
+          })
+        });
+        const models = res.models || [];
+        const dl = document.getElementById("aiModelSuggestions");
+        dl.innerHTML = models.map(m => `<option value="${esc(m)}"></option>`).join("");
+        const box = document.getElementById("aiModelListBox");
+        box.innerHTML = models.slice(0, 12).map(m =>
+          `<button type="button" class="mini-btn" onclick="document.getElementById('cfgAiModel').value='${esc(m)}'">${esc(m)}</button>`
+        ).join("");
+        if (models.length && !document.getElementById("cfgAiModel").value.trim()) {
+          document.getElementById("cfgAiModel").value = models[0];
+        }
+        showToast(`✅ 获取到 ${models.length} 个可用模型，点击上方按钮即可选用`, "ok");
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function saveSettings() {
+      try {
+        await apiFetch("/api/settings", {
+          method: "POST",
+          body: JSON.stringify({
+            library_dir: document.getElementById("cfgLibraryDir").value.trim(),
+            cache_115_dir: document.getElementById("cfgCache115Dir").value.trim(),
+            auto_archive: document.getElementById("cfgAutoArchive").checked,
+            delete_after_archive: document.getElementById("cfgDeleteAfter").checked,
+            cloud115_cookie: document.getElementById("cfg115Cookie").value.trim(),
+            eh_cookie: document.getElementById("cfgEhCookie").value.trim(),
+            ai_base_url: document.getElementById("cfgAiBaseUrl").value.trim(),
+            ai_api_key: document.getElementById("cfgAiKey").value.trim(),
+            ai_model: document.getElementById("cfgAiModel").value.trim(),
+            ai_chase_require_chinese: document.getElementById("cfgAiChaseZh").checked,
+            ai_chase_require_uncensored: document.getElementById("cfgAiChaseUnc").checked,
+            ai_chase_sync_before_check: document.getElementById("cfgAiChaseSync").checked,
+            ai_chase_auto_push_115: document.getElementById("cfgAiChaseAutoPush").checked,
+          })
+        });
+        closeSettings();
+        showToast("✅ 设置已保存", "ok");
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function testAiConfig() {
+      showToast("正在测试 AI 接口连通性...");
+      try {
+        const res = await apiFetch("/api/ai/test", {
+          method: "POST",
+          body: JSON.stringify({
+            ai_base_url: document.getElementById("cfgAiBaseUrl").value.trim(),
+            ai_api_key: document.getElementById("cfgAiKey").value.trim(),
+            ai_model: document.getElementById("cfgAiModel").value.trim(),
+            ai_chase_require_chinese: document.getElementById("cfgAiChaseZh").checked,
+            ai_chase_require_uncensored: document.getElementById("cfgAiChaseUnc").checked,
+            ai_chase_sync_before_check: document.getElementById("cfgAiChaseSync").checked,
+            ai_chase_auto_push_115: document.getElementById("cfgAiChaseAutoPush").checked,
+          })
+        });
+        showToast(`✅ AI 接口连接正常 (${res.model})，回复: ${res.reply}`, "ok");
+      } catch (e) {
+        showToast(e.message, "err");
+      }
+    }
+
+    async function submitManualAuthor() {
+      const ns = document.getElementById("manualAuthorNs").value;
+      const name = document.getElementById("manualAuthorName").value.trim();
+      const alias = document.getElementById("manualAuthorAlias").value.trim();
+      if (!name) return;
+      const btn = document.getElementById("manualAuthorSubmitBtn");
+      document.getElementById("addAuthorModal").classList.remove("open");
+      await favoriteAuthor(ns, name, alias, 0, btn);
+    }
+
+    async function copyText(val, tip) {
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast(tip, "ok");
+      } catch {
+        showToast(val, "ok");
+      }
+    }
+
+    /* ---------- Auto-poll while 115 download/archive tasks are active ---------- */
+    setInterval(async () => {
+      const hasActiveInDetail = currentAuthor && currentWorks.some(w => ["downloading_115", "ready_to_archive", "archiving"].includes(w.cache_state));
+      const hasActiveInHome = !currentAuthor && authorsList.some(a => (a.stats || {}).downloading > 0);
+      if (hasActiveInDetail) {
+        await openAuthor(currentAuthor.id, true);
+      } else if (hasActiveInHome) {
+        await loadAuthors();
+      }
+    }, 6000);
+
+    document.getElementById("pushBtn").addEventListener("click", doParseLink);
+    document.getElementById("pushInput").addEventListener("keydown", e => { if (e.key === "Enter") doParseLink(); });
+    document.getElementById("openSettingsBtn").addEventListener("click", openSettings);
+    document.getElementById("scanCacheBtn").addEventListener("click", function() { scanCacheDir(this); });
+    document.getElementById("scanLibBtn").addEventListener("click", function() { scanLibraryDir(this); });
+    document.getElementById("addAuthorManualBtn").addEventListener("click", () => {
+      document.getElementById("addAuthorModal").classList.add("open");
+    });
+
+    loadAuthors();
+  </script>
+</body>
+</html>
